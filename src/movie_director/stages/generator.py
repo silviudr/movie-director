@@ -6,6 +6,8 @@ model at once would try to load tens of gigabytes of weights twice.
 
 from __future__ import annotations
 
+import asyncio
+
 from movie_director.adapters.generator import (
     DEFAULT_NEGATIVE_PROMPT,
     VideoRenderer,
@@ -64,7 +66,7 @@ class GeneratorStage:
             negative_prompt=self.negative_prompt,
             asset_digests=dict(ctx.asset_digests),
         )
-        self.layout.write_sidecar(take)
+        await asyncio.to_thread(self.layout.write_sidecar, take)
 
         render = RenderResult(
             take=take,

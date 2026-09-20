@@ -145,9 +145,9 @@ class SubprocessRenderer:
         self.layout = layout
 
     async def render(self, job: GeneratorJob) -> Path:
-        take_dir = self.layout.ensure_take_dir(job.shot_id, job.seed)
+        take_dir = await asyncio.to_thread(self.layout.ensure_take_dir, job.shot_id, job.seed)
         job_path = take_dir / self.layout.job_path(job.shot_id, job.seed).name
-        job_path.write_text(job.model_dump_json(indent=2))
+        await asyncio.to_thread(job_path.write_text, job.model_dump_json(indent=2))
 
         # Fixed argv, no shell: the prompt reaches the process through the file, never the command
         # line, so there is nothing to escape and nothing to interpolate.
@@ -174,7 +174,7 @@ class SubprocessRenderer:
                 job.shot_id, process.returncode, stderr.decode(errors="replace")
             )
 
-        if not job.output_path.is_file():
+        if not await asyncio.to_thread(job.output_path.is_file):
             raise GeneratorOutputError(job.shot_id, str(job.output_path))
 
         return job.output_path

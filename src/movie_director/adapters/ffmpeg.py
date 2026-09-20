@@ -1,0 +1,156 @@
+"""Pulling still frames out of a rendered clip.
+
+Fixed argv and no shell, like the generator. The binaries come from settings, so a machine with
+ffmpeg somewhere unusual -- or a test pointing at a stand-in -- needs no code change.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from pathlib import Path
+from typing import Protocol, runtime_checkable
+
+from movie_director.adapters.errors import FfmpegError
+
+__all__ = [
+    "FfmpegKeyframeExtractor",
+    "KeyframeExtractor",
+    "extract_keyframes",
+    "keyframe_fractions",
+    "probe_duration",
+]
+
+_FIRST_FRACTION = 0.05
+_LAST_FRACTION = 0.95
+
+
+async def _run(argv: list[str], *, timeout_seconds: float) -> tuple[str, str]:
+    """Run a command with a fixed argument vector, capturing both streams."""
+    process = await asyncio.create_subprocess_exec(
+        *argv,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_seconds)
+    except TimeoutError:
+        process.kill()
+        with contextlib.suppress(ProcessLookupError):
+            await process.wait()
+        raise FfmpegError(argv[0], -1, f"timed out after {timeout_seconds:g}s") from None
+
+    if process.returncode:
+        raise FfmpegError(argv[0], process.returncode, stderr.decode(errors="replace"))
+    return stdout.decode(errors="replace"), stderr.decode(errors="replace")
+
+
+async def probe_duration(clip: Path, *, ffprobe: Path, timeout_seconds: float = 30.0) -> float:
+    """Read a clip's real duration in seconds.
+
+    Probed rather than taken from `RenderResult.duration_seconds`, which records the *intended*
+    length. The file on disk is what has to be seeked into, and a generator returning something
+    slightly shorter would otherwise make the final keyframe extraction fail.
+    """
+    stdout, _ = await _run(
+        [
+            str(ffprobe),
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(clip),
+        ],
+        timeout_seconds=timeout_seconds,
+    )
+    raw = stdout.strip()
+    try:
+        duration = float(raw)
+    except ValueError as exc:
+        raise FfmpegError(str(ffprobe), 0, f"could not parse duration from {raw!r}") from exc
+    if duration <= 0:
+        raise FfmpegError(str(ffprobe), 0, f"reported a non-positive duration: {duration}")
+    return duration
+
+
+def keyframe_fractions(count: int) -> tuple[float, ...]:
+    """Evenly spaced sampling points, never at 0 or the exact end.
+
+    Seeking to the final frame is unreliable, and the first frame of a fade-in says little about
+    whether a character holds together.
+    """
+    if count < 1:
+        msg = f"keyframe count must be >= 1, got {count}"
+        raise ValueError(msg)
+    if count == 1:
+        return (0.5,)
+    step = (_LAST_FRACTION - _FIRST_FRACTION) / (count - 1)
+    return tuple(_FIRST_FRACTION + step * n for n in range(count))
+
+
+async def extract_keyframes(
+    clip: Path,
+    *,
+    ffmpeg: Path,
+    ffprobe: Path,
+    count: int,
+    into: Path,
+    timeout_seconds: float = 60.0,
+) -> tuple[Path, ...]:
+    """Write `count` stills sampled across `clip`, returning their paths in order."""
+    duration = await probe_duration(clip, ffprobe=ffprobe, timeout_seconds=timeout_seconds)
+    await asyncio.to_thread(into.mkdir, parents=True, exist_ok=True)
+
+    frames: list[Path] = []
+    for index, fraction in enumerate(keyframe_fractions(count)):
+        out = into / f"frame-{index:02d}.png"
+        await _run(
+            [
+                str(ffmpeg),
+                "-nostdin",
+                "-y",
+                "-ss",
+                f"{duration * fraction:.3f}",
+                "-i",
+                str(clip),
+                "-frames:v",
+                "1",
+                str(out),
+            ],
+            timeout_seconds=timeout_seconds,
+        )
+        frames.append(out)
+    return tuple(frames)
+
+
+@runtime_checkable
+class KeyframeExtractor(Protocol):
+    """Given a clip and a destination, produce stills."""
+
+    async def extract(self, clip: Path, *, into: Path) -> tuple[Path, ...]:
+        """Return the extracted frame paths, in order."""
+        ...
+
+
+class FfmpegKeyframeExtractor:
+    """The ffmpeg-backed extractor."""
+
+    def __init__(
+        self, *, ffmpeg: Path, ffprobe: Path, count: int = 3, timeout_seconds: float = 60.0
+    ) -> None:
+        self.ffmpeg = ffmpeg
+        self.ffprobe = ffprobe
+        self.count = count
+        self.timeout_seconds = timeout_seconds
+
+    async def extract(self, clip: Path, *, into: Path) -> tuple[Path, ...]:
+        return await extract_keyframes(
+            clip,
+            ffmpeg=self.ffmpeg,
+            ffprobe=self.ffprobe,
+            count=self.count,
+            into=into,
+            timeout_seconds=self.timeout_seconds,
+        )

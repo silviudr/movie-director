@@ -1,7 +1,8 @@
 # Asset Store & Provenance Layout
 
 **Status:** *Partly settled.* The **layout** question was decided in Phase 8 (2026-09-20). The
-**indexing** question remains open, with its trigger unchanged at Phase 9.
+**indexing** question was reviewed at its Phase 9 trigger and deliberately left open; the
+trigger has moved to after the first real renders in Phase 11.
 
 This note originally bundled two things. Separating them is what makes the remaining question
 answerable.
@@ -62,7 +63,22 @@ nothing: populating a SQLite index is a matter of reading sidecars that already 
 Real usage. After a dozen runs with retries and evaluator scores on disk, is walking the tree
 actually painful?
 
-### Decision trigger
+### Trigger history
 
-**Phase 9 (Evaluator)** — unchanged. That is where per-take scores start accumulating and the value
-of an index stops being hypothetical.
+**Phase 9 (Evaluator) — fired, decided "not yet" (2026-09-20).**
+
+Scores now exist: every take gets an `evaluation.json` sidecar beside its clip, carrying
+per-criterion scores, the threshold, and the evaluator's notes. So the *data* for an index is
+being produced from this phase onward.
+
+The index itself was not built. This note's own criterion was "after a dozen runs, is walking
+the tree actually painful?" — and there have been zero runs against real models. Building a
+query layer before anyone has wanted to query anything would be speculative, and the sidecars
+mean nothing is being lost in the meantime.
+
+### Next trigger
+
+**After the first real renders in Phase 11.** At that point there will be genuine runs with
+genuine retries on disk, and the question becomes measurable rather than hypothetical: go and
+try to answer "which shots failed the burned-in-text check, and how many retries did they
+cost?" by hand. If that is annoying, build option B.

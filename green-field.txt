@@ -1,0 +1,124 @@
+OK. Let's start with the basics. Do you have a list of suitable models I could run on my GX10 with 128 GB of RAM? WE can use either ollama or vllm
+With 128GB of unified memory on that GB10, you actually have plenty of headroom to run top-tier open-weight models locally. In most desktop setups, memory bandwidth and VRAM limits force people into small models, but here you can comfortably host 70B-class models quantized to 4-bit or 8-bit, or even run a couple of specialized models side by side.
+
+For your Director and planning agent, where you need rock-solid schema adherence and nuanced breakdown of dialogue and scene lighting, Qwen 2.5 72B Instruct or Llama 3.3 70B Instruct are great choices. At 4-bit precision, a 70B model takes around 40 to 45 GB of memory, leaving you tons of room for long context and KV cache. DeepSeek-R1-Distill-Llama-70B is another interesting option if you want the agent to reason through shot pacing and scene transitions before outputting the structured shot list.
+
+For the Evaluator agent inspecting visual continuity, you will want an open multimodal model. Qwen 2.5-VL at 32B or 72B is currently one of the sharpest open-weight vision-language models for checking details like facial features, costume cues, and shadow consistency against your reference sheets. If you want something lighter just to triage obvious glitches, the 7B or 14B vision variants work surprisingly well and leave almost the entire memory pool open for other tasks.
+
+Between Ollama and vLLM, if you are building an automated Python pipeline with multiple agents calling models concurrently, vLLM is usually my preference because of its PagedAttention and efficient request batching. Ollama is great for quick prototyping and simpler setups, but vLLM will give you much better throughput when your agents are querying the models at the same time.
+
+
+
+
+
+But you didn't touch the video generator model.
+For the video model, MiniMax H3 is actually open-weight (about 33B) and fits comfortably in your 128GB pool, giving you native audio and video together. If you want alternatives, Wan 2.1 14B and HunyuanVideo run great locally, though you would generate dialogue separately.
+
+
+
+
+
+Also asset manager model.
+For the Asset Manager, a lightweight 7B or 8B model like Qwen 2.5 7B is ideal. It easily handles mapping shot cues to reference files and building multimodal prompts, leaving almost all your memory free for H3. If you need it generating fresh start frames, FLUX.1-dev with character LoRAs fits right in.
+
+
+
+
+
+What do you mean by "with character LoRAs fits right in."?
+A LoRA is a lightweight adapter--often just 50 to 100 megabytes--trained on a handful of images of a specific person or costume so the image model draws that exact character consistently every time. By "fits right in," I mean a base image generator like FLUX takes around 24 to 30 GB of memory, and swapping tiny LoRAs on top takes virtually no extra overhead, so it runs effortlessly within your 128GB pool.
+
+
+
+
+
+Why would I need a base image generator if I already have on clip I could extract frames from. Also you didn't mention anything about audio processin. We also have to make sure we don't generate spurious subtlitles
+If you already have good clips to pull clean frames from, you do not need an image generator at all. You can just extract your keyframes and use them directly as reference images or start frames for H3. A base generator is really only useful when a new scene demands an angle, pose, or lighting setup you cannot source from your existing footage.
+
+For audio processing, even with H3 generating synced speech natively, you still want a lightweight audio step in your Python pipeline. You will want to pass short, isolated reference clips of each character's voice to lock in their vocal tone across takes. Once a shot renders, running a quick ffmpeg pass for loudness normalization and light EQ will keep the mix cohesive and help dial in that warm, vintage noir feel.
+
+To avoid spurious burned-in subtitles, keep your visual prompt and spoken lines strictly separated. Video models love to hallucinate garbled captions on screen if dialogue is mixed directly into the visual scene description, so formatting dialogue inside dedicated sound clauses and adding negative cues against hardcoded text keeps the frame clean.
+
+
+
+
+
+I will defiunitely use ffmpeg in my pipeline. Goven of what we were talking about Let's first produce a table of models I will be using with vllm on my GX10 box. WE have to specify the stage is model is going to be invoked.
+For the script breakdown and director stage, Qwen 2.5 72B Instruct or Llama 3.3 70B quantized to 4-bit on vLLM is your best bet to parse scenes into clean shot schemas, dialogue cues, and noir lighting prompts without dropping structure.
+
+When you move to the asset manager stage, a lightweight Qwen 2.5 7B or 14B handles pairing each shot with character reference images and formatting the sound clauses, keeping latency low and leaving memory free.
+
+For the core generation stage, MiniMax H3 at 33B handles the actual text-and-image-to-video pass with native synchronized dialogue, though you will run its diffusion pipeline outside vLLM using dedicated inference scripts.
+
+Finally, for the evaluator stage, Qwen 2.5-VL 32B or 72B inspects the rendered frames for character drift and artifacts before your ffmpeg assembly step. Because you have 128GB of memory, you can keep the 70B director and the vision model ready on vLLM, swapping or allocating memory as the batch progresses.
+
+Does that stage breakdown map cleanly to how you want to structure the orchestrator?
+
+
+
+
+
+What do you mean by "though you will run its diffusion pipeline outside vLLM using dedicated inference scripts." And you didn't specified the lora layers you mentioned.
+vLLM is specifically engineered for autoregressive language and vision-language models, where the primary workload is managing key-value caches and continuous token-by-token generation. Video models like MiniMax H3 or Wan are diffusion and flow-matching architectures, which operate by iteratively denoising spatial and temporal latents across fixed timesteps rather than predicting sequential tokens. Because the underlying execution graph and memory management are completely different, you keep your language models on vLLM and execute H3 through dedicated PyTorch inference scripts or frameworks like Diffusers that manage diffusion pipelines directly on the GPU.
+
+Regarding the LoRA layers, low-rank adapters in diffusion transformers target the linear projection weights inside the attention blocks. Specifically, you adapt the query, key, value, and output projection layers within the self-attention and cross-attention mechanisms where the model binds visual features to reference cues. By injecting low-rank decomposition matrices with a rank around 8 or 16 into just those attention layers, you precisely steer character identity, wardrobe, and facial features without modifying the rest of the base model weights.
+
+
+
+
+
+And how would I train the lora layers?
+You collect 15 to 25 clear images of the character with captions, then train using a tool like Kohya or Diffusers on your GX10. The base model stays frozen while you optimize just the low-rank adapter weights, which takes around twenty minutes.
+
+
+
+
+
+Can you generate m,rkdown files I could downloiad?
+I can't generate downloadable files directly in this chat, but I can write everything out cleanly right here so you can copy and paste it into your own file. What would you like me to put together?
+
+
+
+
+
+I am thinking a comprehensive procedure of gettinh this started that either claude or codex can use it. I would like to fit within you spec driven development course.
+For a spec-driven setup that Claude Code or Codex can run with, the key is making the spec testable before writing any generation code. I usually start by framing the core principle: AI tokens are cheap, but human tokens are gold, so spending the effort up front to define strict data contracts saves hours of debugging agent loops later.
+
+I would have the agent build out your Pydantic schemas for the shot list, ensuring every shot schema explicitly separates visual prompt strings from dedicated dialogue and audio clauses. Next, specify modular adapter interfaces for the model calls--one wrapper for your vLLM HTTP endpoint handling the language and vision tasks, and another standalone execution harness for the MiniMax H3 PyTorch script.
+
+From there, define concrete evaluation criteria and retry logic in the spec, like threshold checks on frame continuity and maximum retry counts on failed renders. If you instruct Claude or Codex to build a mock test suite with dummy video and text payloads first, the coding agent can iterate autonomously in a loop until the full pipeline passes every validation check before you ever allocate memory on the GX10.
+
+
+
+
+
+Can you generate this for me, please? Thank you.
+You can hand Claude Code or Codex a specification prompt structured around these core requirements. Tell the agent to build an autonomous video generation pipeline in Python using strict Pydantic schemas. The data model should define Shot and Scene objects that strictly isolate visual prompt strings from dedicated dialogue and sound clauses to prevent caption hallucinations.
+
+Instruct it to create two distinct execution adapters, using an async HTTP client for the local vLLM endpoint hosting Qwen 2.5 72B for script breakdown and Qwen 2.5-VL for shot evaluation, alongside a dedicated subprocess wrapper that invokes the MiniMax H3 PyTorch inference script on your GX10.
+
+Have the agent implement the sequential workflow where the Director agent parses the script into twelve-second shot schemas, the Asset Manager maps character reference images and voice clips, H3 renders the synchronized clips, and the Evaluator checks frame continuity against references. Direct it to include an automated ffmpeg post-processing stage for loudness normalization and final sequence assembly.
+
+Crucially, tell the agent to write a complete pytest suite with mocked vLLM and H3 payloads first, verifying the entire state machine and retry logic before touching the GPU.
+
+
+
+
+
+We are in a loop right now. I am relying on your experience to generate a start documentation for this. I don't have a lot of experience in the domain
+Here is a clear spec you can paste straight into Claude Code or Codex to kick off the build:
+
+Build an autonomous video generation pipeline in Python using strict Pydantic data contracts. Create a Shot schema that strictly isolates visual prompt strings from dedicated dialogue and sound clauses to prevent caption hallucinations. Implement two distinct execution adapters: an async HTTP client for a local vLLM endpoint hosting Qwen 2.5 72B for script breakdown and Qwen 2.5-VL for shot inspection, plus a subprocess wrapper running the MiniMax H3 PyTorch script on our ASUS GX10.
+
+Structure the orchestrator into four sequential stages. The Director agent parses raw script text into structured twelve-second Shot objects. The Asset Manager maps character reference images and voice clips to each shot. The Generator executes H3 to produce synchronized audio and video. The Evaluator inspects rendered keyframes for character consistency and visual drift, triggering automatic retries with adjusted seeds on failure. Finish with an ffmpeg post-processing stage for loudness normalization and video stitching.
+
+Before implementing live model calls, write a complete pytest suite with mocked vLLM and H3 payloads to verify state transitions and retry logic end-to-end.
+
+
+
+
+
+This sounds sparse. I don't see the entire architecture relected in the docs
+Let me lay out the full architecture so you have every layer in one place. At the foundation, a Pydantic data layer defines Scene and Shot objects that enforce strict separation between visual prompts, spoken dialogue, and sound clauses. This feeds into two execution runtimes on your GX10: a persistent vLLM service hosting Qwen 2.5 72B for reasoning and Qwen 2.5-VL for vision checks, alongside a standalone PyTorch script managing the MiniMax H3 diffusion graph.
+
+The pipeline runs as a state machine across five modular components. The Director queries vLLM to slice raw script text into sequential twelve-second Shot models. From there, the Asset Manager pairs each shot with canonical character images and voice clips. The Generator runs H3 to produce synchronized video and audio, while the Evaluator passes keyframes to Qwen 2.5-VL to score character consistency and catch glitches, retrying with new seeds if quality dips. An ffmpeg worker handles audio normalization and stitches accepted clips into the final reel. Claude Code can build a pytest suite against mocked vLLM and H3 responses first to verify the state machine before running on hardware.

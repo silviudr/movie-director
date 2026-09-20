@@ -1,0 +1,153 @@
+# Roadmap
+
+Phases are intentionally small — each should be implementable in one focused session, on its own
+branch, and be independently mergeable.
+
+**Phases 1–10 require no GPU.** The entire state machine is proven against mocked adapters before
+any weights are loaded (Principle 3). Phase 11 is the first time real hardware is touched.
+
+---
+
+## Phase 1: Project Scaffold
+
+**Goal:** An installable, lintable, testable empty package.
+
+- [ ] `pyproject.toml` — package metadata, `src/` layout, pinned runtime deps (pydantic, pydantic-settings, httpx)
+- [ ] `movie_director/` package skeleton with `schemas/`, `pipeline/`, `adapters/`, `stages/`
+- [ ] ruff + mypy configuration, both clean on the empty tree
+- [ ] pytest + pytest-asyncio wired; one trivial passing test
+- [ ] `.gitignore`, `README.md` stub, `gpu` pytest marker registered and deselected by default
+
+---
+
+## Phase 2: Data Contracts
+
+**Goal:** The schemas the whole pipeline is built on, with the caption-safety invariant enforced.
+
+- [ ] `Scene`, `Shot`, `Take`, `RenderResult`, `EvaluationReport` Pydantic models
+- [ ] `Shot` separates `visual_prompt`, `dialogue`, and `sound` as distinct fields
+- [ ] Validator rejects dialogue leakage into `visual_prompt` (quoted speech, caption/subtitle/text directives)
+- [ ] Shot duration target (12s) defined once, configurable
+- [ ] `Take` records seed, model id, resolved prompt, and input asset digests
+- [ ] Tests: valid shots round-trip; every leakage pattern is rejected with a useful message
+
+---
+
+## Phase 3: Pipeline State Machine
+
+**Goal:** The runner and its transitions, with stub stages. No models involved.
+
+- [ ] `StageState` enum and the legal transition table
+- [ ] `Stage` protocol — `async def run(ctx: ShotContext) -> StageResult`
+- [ ] `Pipeline` runner driving stages in sequence per shot, shots concurrently
+- [ ] `RetryPolicy` object: bounded retries, reseed-on-failure, terminal failure state
+- [ ] Structured stage-scoped errors (stage, shot id, cause)
+- [ ] Tests: happy path, each failure path, retry exhaustion, transition log assertions
+
+---
+
+## Phase 4: Configuration
+
+**Goal:** Nothing hardcoded to one machine.
+
+- [ ] `pydantic-settings` config: vLLM endpoints per role, model ids, H3 script path, ffmpeg path, asset roots
+- [ ] Layered TOML file + environment variable override
+- [ ] Startup validation with actionable messages for missing/unreachable settings
+- [ ] Tests: layering precedence, validation failures
+
+---
+
+## Phase 5: vLLM Adapter
+
+**Goal:** One async client for all three language/vision roles.
+
+- [ ] `httpx` async client against the OpenAI-compatible endpoint
+- [ ] Structured output request + validation of the response into a Pydantic model
+- [ ] Explicit timeouts, bounded retries, typed errors
+- [ ] Multimodal (image) request support for the Evaluator's later use
+- [ ] Mock implementation + canned response fixtures in `tests/fixtures/`
+- [ ] Tests: success, malformed JSON, schema violation, timeout, HTTP error
+
+---
+
+## Phase 6: Director Stage
+
+**Goal:** Raw script text becomes a validated list of `Shot` objects.
+
+- [ ] Prompt template instructing strict separation of visual / dialogue / sound
+- [ ] Script text → `Scene` → sequential 12-second `Shot` list via the vLLM adapter
+- [ ] Re-ask on validation failure (bounded), with the validation error fed back to the model
+- [ ] Tests against mocked responses, including one that leaks dialogue and must be rejected and retried
+
+---
+
+## Phase 7: Asset Manager Stage
+
+**Goal:** Every shot carries its character references and voice clips.
+
+- [ ] Resolve characters named in a shot to reference images and voice clips
+- [ ] Attach resolved assets + their digests to the shot context
+- [ ] Clear failure when a referenced character has no assets
+- [ ] Tests with a fixture asset tree
+
+---
+
+## Phase 8: Generator Adapter & Stage
+
+**Goal:** Produce a clip — still entirely mocked.
+
+- [ ] H3 subprocess harness: `create_subprocess_exec`, no shell, captured stdout/stderr
+- [ ] Compose the model payload from separated prompt/dialogue/sound fields at the adapter boundary
+- [ ] Negative cues against on-screen text
+- [ ] Seed threading from `RetryPolicy` into the invocation
+- [ ] Generator stage producing a `RenderResult`
+- [ ] Mock harness writing fake output files; tests cover non-zero exit, missing output, timeout
+
+---
+
+## Phase 9: Evaluator Stage
+
+**Goal:** Catch character drift and artefacts, and trigger reseeded retries.
+
+- [ ] Keyframe extraction from a rendered clip (ffmpeg)
+- [ ] Qwen 2.5-VL scoring of keyframes against character references, via the vLLM adapter
+- [ ] `EvaluationReport` with per-criterion scores and a threshold decision
+- [ ] Burned-in-text detection as an explicit criterion
+- [ ] Failure routes back through `RetryPolicy` with a new seed
+- [ ] Tests: pass, fail-then-pass, fail-until-exhausted
+
+---
+
+## Phase 10: Post-Production & CLI
+
+**Goal:** A complete mocked end-to-end run from the command line.
+
+- [ ] ffmpeg loudness normalisation (EBU R128) per accepted clip
+- [ ] Stitch accepted clips into the final reel
+- [ ] argparse CLI: run a script end-to-end, resume, inspect a run
+- [ ] End-to-end test: script text → final reel, all adapters mocked, including one forced retry
+- [ ] README documents the no-GPU run
+
+---
+
+## Phase 11: Hardware Bring-Up
+
+**Goal:** First real run on the GX10. The first phase that needs a GPU.
+
+- [ ] vLLM serving configuration for Qwen 2.5 72B and Qwen 2.5-VL
+- [ ] Real H3 inference script wired to the subprocess harness
+- [ ] `@pytest.mark.gpu` integration tests
+- [ ] Record what actually differed from the mocks and fix the mocks to match
+- [ ] One complete noir shot rendered, evaluated, and normalised
+
+---
+
+## Phase 12: Open-Source Readiness
+
+**Goal:** A stranger can clone it and get green.
+
+- [ ] README: install, configure, mocked run, real run
+- [ ] Example project (script + asset tree) checked in
+- [ ] CI running the non-GPU suite
+- [ ] CHANGELOG generated from history
+- [ ] Contribution notes covering the stage/adapter extension points

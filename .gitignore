@@ -1,0 +1,21 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+
+# Virtualenvs
+.venv/
+venv/
+
+# Packaging
+*.egg-info/
+dist/
+build/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# NOTE: deliberately no entries for runs/, assets/, or any output directory.
+# That layout is an open question - see backlog/2026-09-20-asset-store-and-provenance.md

@@ -8,15 +8,15 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 1: Project Scaffold
+## Phase 1: Project Scaffold (Complete)
 
 **Goal:** An installable, lintable, testable empty package.
 
-- [ ] `pyproject.toml` — package metadata, `src/` layout, pinned runtime deps (pydantic, pydantic-settings, httpx)
-- [ ] `movie_director/` package skeleton with `schemas/`, `pipeline/`, `adapters/`, `stages/`
-- [ ] ruff + mypy configuration, both clean on the empty tree
-- [ ] pytest + pytest-asyncio wired; one trivial passing test
-- [ ] `.gitignore`, `README.md` stub, `gpu` pytest marker registered and deselected by default
+- [x] `pyproject.toml` — package metadata, `src/` layout, pinned runtime deps (pydantic, pydantic-settings, httpx)
+- [x] `movie_director/` package skeleton with `schemas/`, `pipeline/`, `adapters/`, `stages/`
+- [x] ruff + mypy configuration, both clean on the empty tree
+- [x] pytest + pytest-asyncio wired; one trivial passing test
+- [x] `.gitignore`, `README.md` stub, `gpu` pytest marker registered and deselected by default
 
 ---
 

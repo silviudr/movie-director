@@ -33,16 +33,16 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 3: Pipeline State Machine
+## Phase 3: Pipeline State Machine (Complete)
 
 **Goal:** The runner and its transitions, with stub stages. No models involved.
 
-- [ ] `StageState` enum and the legal transition table
-- [ ] `Stage` protocol — `async def run(ctx: ShotContext) -> StageResult`
-- [ ] `Pipeline` runner driving stages in sequence per shot, shots concurrently
-- [ ] `RetryPolicy` object: bounded retries, reseed-on-failure, terminal failure state
-- [ ] Structured stage-scoped errors (stage, shot id, cause)
-- [ ] Tests: happy path, each failure path, retry exhaustion, transition log assertions
+- [x] `StageState` enum and the legal transition table
+- [x] `Stage` protocol — `async def run(ctx: ShotContext) -> StageResult`
+- [x] `Pipeline` runner driving stages in sequence per shot, shots concurrently
+- [x] `RetryPolicy` object: bounded retries, reseed-on-failure, terminal failure state
+- [x] Structured stage-scoped errors (stage, shot id, cause)
+- [x] Tests: happy path, each failure path, retry exhaustion, transition log assertions
 
 ---
 

@@ -2,6 +2,7 @@
 
 ## 2026-09-20
 
+- Remove the last machine-specific path from the specs and record the private-to-public flip in Phase 12
 - Fix the changelog script: key entries on commit hash so same-day commits are no longer lost
 - Add Pydantic data contracts: `Scene`, `Shot`, `Take`, `RenderResult`, `EvaluationReport`, all frozen and `extra="forbid"`
 - Enforce caption safety as a schema invariant: four named lexical rules plus a word-level dialogue-leakage check
@@ -17,7 +18,9 @@
 0b229ef6a14e59557cf86402fff114ff107f2eaa
 13afebdfaaa6dee119df19784bb8c4461b208bd1
 3e544aa85187e0f477180fcc5bf999a1cd67ad2e
+6ef3424e7ce6252f5cfeb7705a6e0a28800c8c3a
 abfc8d96ad10ba118bd472b3b3889a800994fd45
 be391c3b4dd808e2ddc704c11a7f07569c8068e4
+cab6df80b178bbb31d6865c1f924bbfdf627786e
 d08cd2e15566f8e6a9f6c12814c6f70d4bacfa5f
 -->

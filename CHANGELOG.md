@@ -2,6 +2,10 @@
 
 ## 2026-09-20
 
+- Add the Director stage: script text to a validated `Scene`, with a bounded re-ask loop that feeds validation errors back to the model
+- Catch caption-safety violations at the wire boundary by validating the Director's reply exactly as `Shot` does, guarded by a parity test
+- Rename `VllmSchemaError` to `SchemaValidationError` so stages branch on a contract, not on one server's class
+- docs: update CHANGELOG for Phase 5
 - Add the vLLM adapter: portable `json_schema` structured output, bounded retries on transient failures only, and multimodal messages
 - Give schema errors model-readable `feedback`, so a rejected reply can be re-asked rather than blindly retried
 - docs: update CHANGELOG for Phase 4
@@ -27,10 +31,12 @@
 13afebdfaaa6dee119df19784bb8c4461b208bd1
 2a425cda15c6216d14b0f677d5f27b5ce29f3f99
 3e544aa85187e0f477180fcc5bf999a1cd67ad2e
+4df30aad3f99a83aa201f495a1da75fbaf07857b
 5ac2a3630a5b2aac73c4a8d1127fa8b01bb673ed
 6231537fd19d48d56f68612441d987eee28c44a0
 6d164c3ecc687cabef4d6670d1712c64c55c540d
 6ef3424e7ce6252f5cfeb7705a6e0a28800c8c3a
+709a655299cc0c240febc2b324265841c33ac565
 71273b89220c70b0a832dc8710cae096ed9b2fa5
 9d12b088116b4df3337ef0099ee3f4b1efe623f3
 abfc8d96ad10ba118bd472b3b3889a800994fd45

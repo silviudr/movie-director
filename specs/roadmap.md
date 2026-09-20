@@ -20,16 +20,16 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 2: Data Contracts
+## Phase 2: Data Contracts (Complete)
 
 **Goal:** The schemas the whole pipeline is built on, with the caption-safety invariant enforced.
 
-- [ ] `Scene`, `Shot`, `Take`, `RenderResult`, `EvaluationReport` Pydantic models
-- [ ] `Shot` separates `visual_prompt`, `dialogue`, and `sound` as distinct fields
-- [ ] Validator rejects dialogue leakage into `visual_prompt` (quoted speech, caption/subtitle/text directives)
-- [ ] Shot duration target (12s) defined once, configurable
-- [ ] `Take` records seed, model id, resolved prompt, and input asset digests
-- [ ] Tests: valid shots round-trip; every leakage pattern is rejected with a useful message
+- [x] `Scene`, `Shot`, `Take`, `RenderResult`, `EvaluationReport` Pydantic models
+- [x] `Shot` separates `visual_prompt`, `dialogue`, and `sound` as distinct fields
+- [x] Validator rejects dialogue leakage into `visual_prompt` (quoted speech, caption/subtitle/text directives)
+- [x] Shot duration target (12s) defined once, configurable
+- [x] `Take` records seed, model id, resolved prompt, and input asset digests
+- [x] Tests: valid shots round-trip; every leakage pattern is rejected with a useful message
 
 ---
 

@@ -1,0 +1,150 @@
+"""Enforcement of the caption-safety invariant.
+
+Video models hallucinate garbled on-screen subtitles when dialogue or text directives are mixed
+into a visual scene description. `specs/mission.md` makes keeping them apart a data-contract
+invariant rather than a prompting convention, and this module is where that is enforced.
+
+It is deliberately a named-rule engine rather than a single regex buried in a validator:
+
+* Phase 6 feeds `format_violations` output back to the Director model when its output is rejected,
+  so messages have to be instructive enough for a model to repair its own response.
+* Phase 9 reuses the same rule names for the evaluator's burned-in-text criterion.
+
+Rules err toward permissiveness on ordinary visual language. A false positive blocks a legitimate
+noir prompt ("a neon sign flickers above the door"); a false negative produces one unusable clip
+that the evaluator is expected to catch anyway.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Final
+
+__all__ = [
+    "RULES",
+    "CaptionSafetyRule",
+    "CaptionSafetyViolation",
+    "assert_caption_safe",
+    "find_violations",
+    "format_violations",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class CaptionSafetyRule:
+    """One named pattern that must not appear in a visual prompt."""
+
+    name: str
+    pattern: re.Pattern[str]
+    explanation: str
+    remedy: str
+
+
+@dataclass(frozen=True, slots=True)
+class CaptionSafetyViolation:
+    """A single rule match, with enough context to repair the offending text."""
+
+    rule: CaptionSafetyRule
+    matched_text: str
+    position: int
+
+
+_SCREEN_TEXT_TERMS: Final[str] = "|".join(
+    (
+        r"sub-?titles?",
+        r"closed captions?",
+        r"captions?",
+        r"text overlay",
+        r"overlay text",
+        r"on-?screen text",
+        r"title cards?",
+        r"inter-?titles?",
+        r"lower thirds?",
+        r"watermarks?",
+        r"end credits",
+        r"opening credits",
+    )
+)
+
+_TEXT_SURFACES: Final[str] = r"sign|banner|poster|screen|label|placard|note|letter|newspaper|plaque"
+_TEXT_VERBS: Final[str] = (
+    r"reads?|reading|says?|saying|spells?|spelling|written|inscribed|emblazoned"
+)
+
+RULES: Final[tuple[CaptionSafetyRule, ...]] = (
+    CaptionSafetyRule(
+        name="quoted-speech",
+        pattern=re.compile(r"[\"“«][^\"”»]{3,}[\"”»]"),
+        explanation="a quoted run of text, which reads to the model as words to render on screen",
+        remedy="move the spoken words into a DialogueLine and leave the visual prompt describing "
+        "only what is seen",
+    ),
+    CaptionSafetyRule(
+        name="screen-text-directive",
+        pattern=re.compile(rf"\b(?:{_SCREEN_TEXT_TERMS})\b", re.IGNORECASE),
+        explanation="an explicit instruction to place text on screen",
+        remedy="delete the directive; on-screen text is never wanted, and suppression belongs in "
+        "the take's negative prompt rather than the visual prompt",
+    ),
+    CaptionSafetyRule(
+        name="text-rendering-verb",
+        pattern=re.compile(
+            rf"\b(?:{_TEXT_SURFACES})\b(?:\W+\w+){{0,3}}\W+\b(?:{_TEXT_VERBS})\b",
+            re.IGNORECASE,
+        ),
+        explanation="a surface described as bearing legible words, which the model will try to "
+        "render as text",
+        remedy="describe the object without its wording, e.g. 'a weathered neon sign' rather than "
+        "'a sign reading CLOSED'",
+    ),
+    CaptionSafetyRule(
+        name="speaker-attribution",
+        pattern=re.compile(r"(?m)^\s*[A-Z][A-Z' .\-]{1,30}:\s"),
+        explanation="a screenplay-style speaker cue, which belongs to dialogue rather than to the "
+        "description of the frame",
+        remedy="move the line into a DialogueLine with the speaker in its `character` field",
+    ),
+)
+
+
+def find_violations(text: str) -> list[CaptionSafetyViolation]:
+    """Return every rule violation in `text`, in the order the rules are defined."""
+    violations: list[CaptionSafetyViolation] = []
+    for rule in RULES:
+        for match in rule.pattern.finditer(text):
+            violations.append(
+                CaptionSafetyViolation(
+                    rule=rule,
+                    matched_text=match.group(0).strip(),
+                    position=match.start(),
+                )
+            )
+    return violations
+
+
+def format_violations(violations: list[CaptionSafetyViolation], *, field: str) -> str:
+    """Render violations as a message a model can act on to repair its own output."""
+    header = (
+        f"{field} violates the caption-safety invariant: a visual prompt must describe only what "
+        f"is seen, never words to be rendered on screen."
+    )
+    lines = [header, ""]
+    for violation in violations:
+        lines.append(
+            f"- [{violation.rule.name}] found {violation.matched_text!r} at character "
+            f"{violation.position}: {violation.rule.explanation}. "
+            f"Fix: {violation.rule.remedy}."
+        )
+    return "\n".join(lines)
+
+
+def assert_caption_safe(text: str, *, field: str) -> str:
+    """Return `text` unchanged, or raise `ValueError` describing every violation.
+
+    Shaped to be used directly as a Pydantic field validator.
+    """
+    violations = find_violations(text)
+    if violations:
+        raise ValueError(format_violations(violations, field=field))
+    return text

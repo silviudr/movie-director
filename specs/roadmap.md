@@ -146,8 +146,13 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 **Goal:** A stranger can clone it and get green.
 
+> The GitHub repository is **private** until this phase. Flipping it public is the last item here,
+> once the install story, CI, and example project actually work — the README currently tells a
+> visitor the pipeline does not exist yet, and that should stop being the first thing they read.
+
 - [ ] README: install, configure, mocked run, real run
 - [ ] Example project (script + asset tree) checked in
 - [ ] CI running the non-GPU suite
 - [ ] CHANGELOG generated from history
 - [ ] Contribution notes covering the stage/adapter extension points
+- [ ] Flip the GitHub repository from private to public

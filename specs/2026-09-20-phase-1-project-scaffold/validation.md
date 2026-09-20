@@ -42,8 +42,8 @@ if any becomes applicable, the scope has drifted.
       The `gpu` marker is registered and deselected by default.
 - [ ] **Nothing machine-specific** — no absolute paths, hostnames, usernames, or model names appear
       anywhere in `pyproject.toml`, the package, or the tests. `grep -rn "/home/"` returns hits
-      only in `docs/origin/` (the transcript) and `specs/` (the plan records where the changelog
-      skill was copied from) — never in shipped code or configuration.
+      only in `docs/origin/` (the verbatim transcript) — never in shipped code, configuration, or
+      the specs themselves.
 - [ ] **Narrow interfaces** — *N/A by design.* No Protocols exist yet. If one appeared, this phase
       exceeded its scope (see `backlog/2026-09-20-generator-pluggability.md`).
 - [ ] **Caption safety** — *N/A.* No schemas in this phase.

@@ -2,6 +2,7 @@
 
 ## 2026-09-20
 
+- Fix the changelog script: key entries on commit hash so same-day commits are no longer lost
 - Add Pydantic data contracts: `Scene`, `Shot`, `Take`, `RenderResult`, `EvaluationReport`, all frozen and `extra="forbid"`
 - Enforce caption safety as a schema invariant: four named lexical rules plus a word-level dialogue-leakage check
 - Keep `Take.negative_prompt` a separate, unchecked field so suppression cues cannot weaken the rules
@@ -18,4 +19,5 @@
 3e544aa85187e0f477180fcc5bf999a1cd67ad2e
 abfc8d96ad10ba118bd472b3b3889a800994fd45
 be391c3b4dd808e2ddc704c11a7f07569c8068e4
+d08cd2e15566f8e6a9f6c12814c6f70d4bacfa5f
 -->

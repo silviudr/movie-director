@@ -92,16 +92,16 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 8: Generator Adapter & Stage
+## Phase 8: Generator Adapter & Stage (Complete)
 
 **Goal:** Produce a clip — still entirely mocked.
 
-- [ ] H3 subprocess harness: `create_subprocess_exec`, no shell, captured stdout/stderr
-- [ ] Compose the model payload from separated prompt/dialogue/sound fields at the adapter boundary
-- [ ] Negative cues against on-screen text
-- [ ] Seed threading from `RetryPolicy` into the invocation
-- [ ] Generator stage producing a `RenderResult`
-- [ ] Mock harness writing fake output files; tests cover non-zero exit, missing output, timeout
+- [x] H3 subprocess harness: `create_subprocess_exec`, no shell, captured stdout/stderr
+- [x] Compose the model payload from separated prompt/dialogue/sound fields at the adapter boundary
+- [x] Negative cues against on-screen text
+- [x] Seed threading from `RetryPolicy` into the invocation
+- [x] Generator stage producing a `RenderResult`
+- [x] Mock harness writing fake output files; tests cover non-zero exit, missing output, timeout
 
 ---
 

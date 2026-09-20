@@ -113,9 +113,10 @@ Deliberately **not** decided in this constitution — captured as research notes
 - **Generator pluggability** — whether a `VideoGenerator` Protocol is introduced so Wan 2.1 or
   HunyuanVideo can substitute for MiniMax H3. Currently H3 is assumed.
   See `backlog/2026-09-20-generator-pluggability.md`.
-- **Asset store & provenance layout** — how shots, takes, seeds, reference images, and voice clips
-  are laid out on disk and indexed (filesystem convention vs. SQLite manifest).
-  See `backlog/2026-09-20-asset-store-and-provenance.md`.
+- **Artefact indexing** — the on-disk *layout* was settled in Phase 8
+  (`<output_root>/runs/<run-id>/shots/<shot-id>/takes/<seed>/`, implemented in
+  `movie_director.storage`). Whether a SQLite manifest is needed to *query* across runs is still
+  open. See `backlog/2026-09-20-asset-store-and-provenance.md`.
 - **Character LoRA training** — rank 8–16 adapters on attention q/k/v/o projections, ~15–25
   captioned images per character, trained with Kohya or Diffusers. Out of scope until the base
   generation path is proven.

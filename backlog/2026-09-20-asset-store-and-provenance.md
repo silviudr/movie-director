@@ -1,43 +1,68 @@
 # Asset Store & Provenance Layout
 
-**Status:** Open question — deliberately not decided in the constitution (2026-09-20).
-**Current assumption:** plain filesystem convention under a configurable asset root; no index.
+**Status:** *Partly settled.* The **layout** question was decided in Phase 8 (2026-09-20). The
+**indexing** question remains open, with its trigger unchanged at Phase 9.
 
-## The question
+This note originally bundled two things. Separating them is what makes the remaining question
+answerable.
 
-How are shots, takes, seeds, prompts, reference images, and voice clips laid out and indexed?
+---
 
-Principle 4 of the mission requires that any artefact be reproducible from what we stored. A
-filesystem convention satisfies that; it does not obviously satisfy *querying* it ("show every take
-that failed the burned-in-text check", "which shots used reference image X").
+## 1. Layout — DECIDED (Phase 8)
 
-## Options
+> How are shots, takes, seeds and prompts laid out on disk?
 
-### A. Filesystem convention only
-`runs/<run-id>/shots/<shot-id>/takes/<seed>/` with a `take.json` sidecar per take.
-- Simple, inspectable with `ls`, zero dependencies, diffable
-- No querying; cross-run analysis means walking trees
+**Option A adopted**, matching this note's own earlier lean ("A now, B when it hurts"):
 
-### B. SQLite manifest alongside the files
-Files as above, plus `runs/index.db` recording takes, seeds, scores, and asset digests.
-- Queryable; natural home for evaluator scores and retry history
-- One more thing to keep consistent with the filesystem; migrations to own
+```
+<output_root>/runs/<run-id>/shots/<shot-id>/takes/<seed>/
+    job.json    what was sent to the generator
+    clip.mp4    what came back
+    take.json   the Take record: seed, model id, resolved prompt, asset digests
+```
 
-### C. Content-addressed store
-Assets stored by digest, runs reference them.
-- Deduplicates reference images across runs; strongest provenance story
-- Least human-inspectable — hurts the open-source readability goal
+Implemented as `movie_director.storage.RunLayout`. Path segments are slugified, so a shot id can
+never escape its run directory.
 
-## Lean
+**Input** assets are separate and were settled in Phase 7: `<asset_root>/characters/<slug>/`.
 
-**A now, B when it hurts.** The sidecar JSON in option A is exactly what would be loaded into the
-SQLite index later, so A does not foreclose B.
+**Why it was decided early.** Phase 8 had to write rendered clips somewhere, and the user chose to
+adopt the convention rather than defer behind a path-strategy indirection. Choosing a real layout
+beat inventing an abstraction to avoid choosing one.
 
-## What would settle it
+---
 
-Real usage: after a dozen runs with retries, is walking the tree actually painful?
+## 2. Indexing — STILL OPEN
 
-## Decision trigger
+> How are artefacts queried across runs?
 
-Revisit when Phase 9 (Evaluator) lands — that is the point where per-take scores start accumulating
-and the value of an index becomes measurable.
+A filesystem tree satisfies reproducibility. It does not answer questions like:
+
+- "Show every take that failed the burned-in-text check."
+- "Which shots used reference image X?"
+- "How many retries did this run cost, and on which shots?"
+
+Nothing in Phase 8 makes those answerable; they still mean walking trees and parsing every sidecar.
+
+### Options
+
+| | Approach | Trade-off |
+|---|---|---|
+| **B** | SQLite manifest at `runs/index.db` alongside the files | Queryable; natural home for evaluator scores and retry history. One more thing to keep consistent with the filesystem, and migrations to own |
+| **C** | Content-addressed store, runs referencing digests | Strongest provenance, deduplicates references across runs. Least human-inspectable, which cuts against the open-source readability goal |
+| — | Do nothing; walk the tree when needed | Free. Fine until it is not |
+
+### Why B is still viable
+
+`take.json` was deliberately given the shape an index would be built from. Adopting A foreclosed
+nothing: populating a SQLite index is a matter of reading sidecars that already exist.
+
+### What would settle it
+
+Real usage. After a dozen runs with retries and evaluator scores on disk, is walking the tree
+actually painful?
+
+### Decision trigger
+
+**Phase 9 (Evaluator)** — unchanged. That is where per-take scores start accumulating and the value
+of an index stops being hypothetical.

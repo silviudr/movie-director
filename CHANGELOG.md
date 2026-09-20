@@ -2,6 +2,10 @@
 
 ## 2026-09-20
 
+- Add the generator adapter and stage: a JSON job file, fixed argv with no shell, and distinct errors for exit, timeout and missing output
+- Keep visual prompt, dialogue and sound separate all the way to the process boundary, with negative cues suppressing on-screen text
+- Adopt the run output layout: `runs/<run-id>/shots/<shot-id>/takes/<seed>/` with a `take.json` sidecar; artefact *indexing* remains an open question
+- docs: update CHANGELOG for Phase 7
 - Add the Asset Manager: resolves characters to reference images and voice clips from a directory-per-character tree, hashing everything it binds
 - Carry resolved asset paths and digests on `ShotContext`, preserved across retries
 - docs: update CHANGELOG for Phase 6
@@ -30,10 +34,12 @@
 - Adapt the course feature-spec skill to this project's stack and principle checks
 
 <!-- changelog:recorded
+018fe4d741f0192507f70ec93dab965a2f682ef9
 058f299b4f625e4c76498624e5e46a86079a7345
 0b229ef6a14e59557cf86402fff114ff107f2eaa
 13afebdfaaa6dee119df19784bb8c4461b208bd1
 2a425cda15c6216d14b0f677d5f27b5ce29f3f99
+389b0baf95648297cad37d1418696d6ec2988936
 3e544aa85187e0f477180fcc5bf999a1cd67ad2e
 4df30aad3f99a83aa201f495a1da75fbaf07857b
 5ac2a3630a5b2aac73c4a8d1127fa8b01bb673ed

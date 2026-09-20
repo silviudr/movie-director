@@ -11,6 +11,10 @@ from movie_director.pipeline.errors import PipelineError
 
 __all__ = [
     "AdapterError",
+    "GeneratorError",
+    "GeneratorExitError",
+    "GeneratorOutputError",
+    "GeneratorTimeoutError",
     "SchemaValidationError",
     "VllmRequestError",
     "VllmResponseError",
@@ -72,4 +76,46 @@ class SchemaValidationError(AdapterError):
         self.feedback = feedback
         super().__init__(
             f"vLLM role {role!r} returned content that does not satisfy {schema_name}: {feedback}"
+        )
+
+
+class GeneratorError(AdapterError):
+    """The video generator did not produce a usable clip."""
+
+
+class GeneratorExitError(GeneratorError):
+    """The inference script exited non-zero."""
+
+    def __init__(self, shot_id: str, returncode: int, stderr: str) -> None:
+        self.shot_id = shot_id
+        self.returncode = returncode
+        self.stderr = stderr
+        tail = stderr.strip().splitlines()[-20:]
+        super().__init__(
+            f"the generator exited {returncode} for shot {shot_id!r}. "
+            f"stderr tail:\n" + "\n".join(tail)
+        )
+
+
+class GeneratorTimeoutError(GeneratorError):
+    """The inference script outlived its timeout and was killed."""
+
+    def __init__(self, shot_id: str, timeout_seconds: float) -> None:
+        self.shot_id = shot_id
+        self.timeout_seconds = timeout_seconds
+        super().__init__(
+            f"the generator exceeded {timeout_seconds:g}s for shot {shot_id!r} and was killed. "
+            f"Raise generator.timeout_seconds if long renders are expected."
+        )
+
+
+class GeneratorOutputError(GeneratorError):
+    """The script exited cleanly but wrote nothing."""
+
+    def __init__(self, shot_id: str, expected: str) -> None:
+        self.shot_id = shot_id
+        self.expected = expected
+        super().__init__(
+            f"the generator exited cleanly for shot {shot_id!r} but produced no file at "
+            f"{expected}. The inference script must write its clip to the path given in the job."
         )

@@ -81,14 +81,14 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 7: Asset Manager Stage
+## Phase 7: Asset Manager Stage (Complete)
 
 **Goal:** Every shot carries its character references and voice clips.
 
-- [ ] Resolve characters named in a shot to reference images and voice clips
-- [ ] Attach resolved assets + their digests to the shot context
-- [ ] Clear failure when a referenced character has no assets
-- [ ] Tests with a fixture asset tree
+- [x] Resolve characters named in a shot to reference images and voice clips
+- [x] Attach resolved assets + their digests to the shot context
+- [x] Clear failure when a referenced character has no assets
+- [x] Tests with a fixture asset tree
 
 ---
 

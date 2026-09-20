@@ -2,6 +2,9 @@
 
 ## 2026-09-20
 
+- Add the Asset Manager: resolves characters to reference images and voice clips from a directory-per-character tree, hashing everything it binds
+- Carry resolved asset paths and digests on `ShotContext`, preserved across retries
+- docs: update CHANGELOG for Phase 6
 - Add the Director stage: script text to a validated `Scene`, with a bounded re-ask loop that feeds validation errors back to the model
 - Catch caption-safety violations at the wire boundary by validating the Director's reply exactly as `Shot` does, guarded by a parity test
 - Rename `VllmSchemaError` to `SchemaValidationError` so stages branch on a contract, not on one server's class
@@ -27,6 +30,7 @@
 - Adapt the course feature-spec skill to this project's stack and principle checks
 
 <!-- changelog:recorded
+058f299b4f625e4c76498624e5e46a86079a7345
 0b229ef6a14e59557cf86402fff114ff107f2eaa
 13afebdfaaa6dee119df19784bb8c4461b208bd1
 2a425cda15c6216d14b0f677d5f27b5ce29f3f99
@@ -38,6 +42,7 @@
 6ef3424e7ce6252f5cfeb7705a6e0a28800c8c3a
 709a655299cc0c240febc2b324265841c33ac565
 71273b89220c70b0a832dc8710cae096ed9b2fa5
+75f8539ad77b309577db72805ecd3e43b66f9f4d
 9d12b088116b4df3337ef0099ee3f4b1efe623f3
 abfc8d96ad10ba118bd472b3b3889a800994fd45
 be391c3b4dd808e2ddc704c11a7f07569c8068e4

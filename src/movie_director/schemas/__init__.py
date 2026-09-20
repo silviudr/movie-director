@@ -4,6 +4,12 @@ These types are the project's stable surface. Stages and adapters are expected t
 the model landscape changes; these are not.
 """
 
+from movie_director.schemas.assets import (
+    AssetKind,
+    CharacterAssets,
+    ResolvedAsset,
+    slugify,
+)
 from movie_director.schemas.caption_safety import (
     RULES,
     CaptionSafetyRule,
@@ -37,13 +43,16 @@ __all__ = [
     "MAX_SHOT_DURATION_SECONDS",
     "MIN_SHOT_DURATION_SECONDS",
     "RULES",
+    "AssetKind",
     "CaptionSafetyRule",
     "CaptionSafetyViolation",
+    "CharacterAssets",
     "CriterionScore",
     "DialogueLine",
     "EvaluationCriterion",
     "EvaluationReport",
     "RenderResult",
+    "ResolvedAsset",
     "Scene",
     "Shot",
     "SoundCue",
@@ -53,4 +62,5 @@ __all__ = [
     "find_dialogue_leak",
     "find_violations",
     "format_violations",
+    "slugify",
 ]

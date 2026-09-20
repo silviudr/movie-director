@@ -8,7 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from movie_director.pipeline.errors import IllegalTransitionError
 from movie_director.pipeline.state import StageState, TransitionRecord, is_legal_transition
-from movie_director.schemas import EvaluationReport, RenderResult, Shot, Take
+from movie_director.schemas import (
+    EvaluationReport,
+    RenderResult,
+    ResolvedAsset,
+    Shot,
+    Take,
+)
 
 __all__ = ["ShotContext"]
 
@@ -29,6 +35,9 @@ class ShotContext(BaseModel):
     state: StageState = StageState.PENDING
 
     asset_digests: dict[str, str] = Field(default_factory=dict)
+    assets: tuple[ResolvedAsset, ...] = ()
+    """The files themselves. The generator needs paths, not only hashes."""
+
     take: Take | None = None
     render: RenderResult | None = None
     evaluation: EvaluationReport | None = None
@@ -57,7 +66,8 @@ class ShotContext(BaseModel):
         """Start a fresh attempt, discarding the artefacts of the rejected one.
 
         History and bound assets survive: the transition log is the run's audit trail, and the
-        assets were never the reason the take was rejected.
+        assets were never the reason the take was rejected -- a retry reseeds a render, it does not
+        rebind references.
         """
         return self.model_copy(
             update={
@@ -73,6 +83,7 @@ class ShotContext(BaseModel):
         self,
         *,
         asset_digests: dict[str, str] | None = None,
+        assets: tuple[ResolvedAsset, ...] | None = None,
         take: Take | None = None,
         render: RenderResult | None = None,
         evaluation: EvaluationReport | None = None,
@@ -81,6 +92,8 @@ class ShotContext(BaseModel):
         update: dict[str, object] = {}
         if asset_digests is not None:
             update["asset_digests"] = asset_digests
+        if assets is not None:
+            update["assets"] = assets
         if take is not None:
             update["take"] = take
         if render is not None:

@@ -102,8 +102,8 @@ is independently implementable and leaves the tree in a working state.
 ## Group 7: Changelog Skill
 
 14. Port the course skill into `.claude/skills/changelog/`:
-    - `SKILL.md` and `scripts/changelog.py` copied from
-      `/home/silviu/courses/deeplearnigai/sc-spec-driven-development-files/skills/changelog/`
+    - `SKILL.md` and `scripts/changelog.py` copied from the DeepLearning.AI Spec-Driven
+      Development course companion repo (`skills/changelog/`)
     - The script is project-agnostic (pure `git log` parsing) — copy it unmodified
 
 15. Adjust `SKILL.md` only where it names the project or its commands; leave the documented

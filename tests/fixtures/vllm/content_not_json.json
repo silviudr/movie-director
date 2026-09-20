@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-0002",
+  "object": "chat.completion",
+  "model": "Qwen/Qwen2.5-72B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Sure! Here is the shot breakdown you asked for:\n\n1. Wide on the pier..."
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

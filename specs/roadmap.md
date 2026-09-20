@@ -57,16 +57,16 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 5: vLLM Adapter
+## Phase 5: vLLM Adapter (Complete)
 
 **Goal:** One async client for all three language/vision roles.
 
-- [ ] `httpx` async client against the OpenAI-compatible endpoint
-- [ ] Structured output request + validation of the response into a Pydantic model
-- [ ] Explicit timeouts, bounded retries, typed errors
-- [ ] Multimodal (image) request support for the Evaluator's later use
-- [ ] Mock implementation + canned response fixtures in `tests/fixtures/`
-- [ ] Tests: success, malformed JSON, schema violation, timeout, HTTP error
+- [x] `httpx` async client against the OpenAI-compatible endpoint
+- [x] Structured output request + validation of the response into a Pydantic model
+- [x] Explicit timeouts, bounded retries, typed errors
+- [x] Multimodal (image) request support for the Evaluator's later use
+- [x] Mock implementation + canned response fixtures in `tests/fixtures/`
+- [x] Tests: success, malformed JSON, schema violation, timeout, HTTP error
 
 ---
 

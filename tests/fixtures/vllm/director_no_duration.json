@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-director_no_duration",
+  "object": "chat.completion",
+  "model": "Qwen/Qwen2.5-72B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"title\":\"Cold Open\",\"shots\":[{\"visual_prompt\":\"A black sedan idles at the kerb, wipers beating.\",\"dialogue\":[],\"sound\":[],\"characters\":[]}]}"
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

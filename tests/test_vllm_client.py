@@ -16,10 +16,10 @@ from movie_director.adapters import (
     HttpRetrySettings,
     ImageContent,
     Message,
+    SchemaValidationError,
     VllmClient,
     VllmRequestError,
     VllmResponseError,
-    VllmSchemaError,
 )
 from movie_director.config import VllmRoleSettings
 from tests.fixtures import load_fixture
@@ -116,7 +116,7 @@ async def test_no_authorization_header_without_a_key() -> None:
 
 @pytest.mark.asyncio
 async def test_content_that_is_not_json_raises_a_schema_error_with_feedback() -> None:
-    with pytest.raises(VllmSchemaError) as excinfo:
+    with pytest.raises(SchemaValidationError) as excinfo:
         await _ask(_client(_responder("vllm/content_not_json.json")))
     assert excinfo.value.feedback
     assert "JSON" in excinfo.value.feedback
@@ -125,7 +125,7 @@ async def test_content_that_is_not_json_raises_a_schema_error_with_feedback() ->
 
 @pytest.mark.asyncio
 async def test_schema_violation_feedback_names_the_offending_field() -> None:
-    with pytest.raises(VllmSchemaError) as excinfo:
+    with pytest.raises(SchemaValidationError) as excinfo:
         await _ask(_client(_responder("vllm/content_violates_schema.json")))
     assert "shot_count" in excinfo.value.feedback
     assert excinfo.value.schema_name == "Breakdown"
@@ -244,7 +244,7 @@ async def test_a_schema_violation_is_never_retried() -> None:
         calls.append(1)
         return httpx.Response(200, json=load_fixture("vllm/content_violates_schema.json"))
 
-    with pytest.raises(VllmSchemaError):
+    with pytest.raises(SchemaValidationError):
         await _ask(_client(handler))
     assert len(calls) == 1
 

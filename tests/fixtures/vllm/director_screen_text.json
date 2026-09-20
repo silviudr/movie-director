@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-director_screen_text",
+  "object": "chat.completion",
+  "model": "Qwen/Qwen2.5-72B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"title\":\"Cold Open\",\"shots\":[{\"visual_prompt\":\"Wide on the pier at night, subtitles along the bottom of the frame.\",\"dialogue\":[],\"sound\":[],\"characters\":[],\"duration_seconds\":12.0}]}"
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

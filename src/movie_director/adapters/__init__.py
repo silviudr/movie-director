@@ -2,9 +2,9 @@
 
 from movie_director.adapters.errors import (
     AdapterError,
+    SchemaValidationError,
     VllmRequestError,
     VllmResponseError,
-    VllmSchemaError,
 )
 from movie_director.adapters.messages import ImageContent, Message, image_from_bytes
 from movie_director.adapters.protocols import ChatClient
@@ -16,9 +16,9 @@ __all__ = [
     "HttpRetrySettings",
     "ImageContent",
     "Message",
+    "SchemaValidationError",
     "VllmClient",
     "VllmRequestError",
     "VllmResponseError",
-    "VllmSchemaError",
     "image_from_bytes",
 ]

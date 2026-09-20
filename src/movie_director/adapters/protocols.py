@@ -24,7 +24,7 @@ class ChatClient(Protocol):
         schema: type[ModelT],
         **options: object,
     ) -> ModelT:
-        """Return an instance of `schema`, or raise `VllmSchemaError` describing why not."""
+        """Return an instance of `schema`, or raise `SchemaValidationError` describing why not."""
         ...
 
     async def complete_text(self, messages: Sequence[Message], **options: object) -> str:

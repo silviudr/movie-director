@@ -1,8 +1,8 @@
 """Adapter faults, distinguished by what the caller should do about them.
 
 The split matters more than it looks: a `VllmRequestError` means try again later, while a
-`VllmSchemaError` means ask differently. Phase 6's re-ask loop branches on exactly this, which is
-why the schema error carries feedback rather than only a description.
+`SchemaValidationError` means ask differently. Phase 6's re-ask loop branches on exactly
+this, which is why the schema error carries feedback rather than only a description.
 """
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ from movie_director.pipeline.errors import PipelineError
 
 __all__ = [
     "AdapterError",
+    "SchemaValidationError",
     "VllmRequestError",
     "VllmResponseError",
-    "VllmSchemaError",
 ]
 
 
@@ -52,8 +52,14 @@ class VllmResponseError(AdapterError):
         super().__init__(f"vLLM role {role!r} returned an unusable response: {detail}")
 
 
-class VllmSchemaError(AdapterError):
+class SchemaValidationError(AdapterError):
     """The model answered, but not with what was asked for.
+
+    Deliberately not named after any one server: this is part of the `ChatClient` contract, and
+    stages branch on it. A Director that caught a vLLM-specific class would be coupled to vLLM
+    through its error handling, which is the coupling Principle 5 exists to prevent. The transport
+    errors above stay vLLM-flavoured because only the vLLM client raises them and nothing branches
+    on them.
 
     Retrying this unchanged would waste tokens: the request needs to change. `feedback` is written
     to be handed straight back to the model.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -15,7 +16,13 @@ from movie_director.schemas.constants import (
     MIN_SHOT_DURATION_SECONDS,
 )
 
-__all__ = ["DialogueLine", "Shot", "SoundCue"]
+__all__ = [
+    "DialogueLine",
+    "Shot",
+    "SoundCue",
+    "describe_dialogue_leak",
+    "find_dialogue_leak",
+]
 
 _PUNCTUATION = re.compile(r"[^\w\s]", re.UNICODE)
 
@@ -58,6 +65,33 @@ class SoundCue(BaseModel):
     description: NonEmptyStr
 
 
+def find_dialogue_leak(visual_prompt: str, lines: Iterable[DialogueLine]) -> DialogueLine | None:
+    """Return the first spoken line whose words appear in `visual_prompt`, if any.
+
+    The literal dialogue-leakage case. Unlike the lexical rules in `caption_safety` this is exact:
+    words are compared, so differences in casing, punctuation, and spacing cannot hide a leak.
+
+    Shared deliberately. The Director's wire schema validates identically to `Shot`, and two copies
+    of this check would eventually disagree.
+    """
+    prompt_words = _normalise_words(visual_prompt)
+    for line in lines:
+        if _contains_sequence(prompt_words, _normalise_words(line.text)):
+            return line
+    return None
+
+
+def describe_dialogue_leak(line: DialogueLine) -> str:
+    """The rejection message, written so a model can repair its own output."""
+    return (
+        f"visual_prompt contains the dialogue spoken by {line.character!r} "
+        f"({line.text!r}). Spoken words must appear only in `dialogue`; leaving them "
+        f"in the visual prompt is what causes the model to burn captions into the "
+        f"frame. Describe the delivery instead, e.g. the character's expression or "
+        f"posture as they speak."
+    )
+
+
 class Shot(BaseModel):
     """A single renderable unit.
 
@@ -85,22 +119,9 @@ class Shot(BaseModel):
 
     @model_validator(mode="after")
     def _dialogue_does_not_leak_into_visual_prompt(self) -> Self:
-        """Reject a shot whose visual prompt embeds its own spoken lines.
-
-        This is the literal dialogue-leakage case, and unlike the lexical rules it is exact:
-        the words are compared, so differences in casing, punctuation, and spacing do not hide it.
-        """
-        prompt_words = _normalise_words(self.visual_prompt)
-        for line in self.dialogue:
-            if _contains_sequence(prompt_words, _normalise_words(line.text)):
-                msg = (
-                    f"visual_prompt contains the dialogue spoken by {line.character!r} "
-                    f"({line.text!r}). Spoken words must appear only in `dialogue`; leaving them "
-                    f"in the visual prompt is what causes the model to burn captions into the "
-                    f"frame. Describe the delivery instead, e.g. the character's expression or "
-                    f"posture as they speak."
-                )
-                raise ValueError(msg)
+        leak = find_dialogue_leak(self.visual_prompt, self.dialogue)
+        if leak is not None:
+            raise ValueError(describe_dialogue_leak(leak))
         return self
 
     @model_validator(mode="after")

@@ -70,14 +70,14 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 6: Director Stage
+## Phase 6: Director Stage (Complete)
 
 **Goal:** Raw script text becomes a validated list of `Shot` objects.
 
-- [ ] Prompt template instructing strict separation of visual / dialogue / sound
-- [ ] Script text → `Scene` → sequential 12-second `Shot` list via the vLLM adapter
-- [ ] Re-ask on validation failure (bounded), with the validation error fed back to the model
-- [ ] Tests against mocked responses, including one that leaks dialogue and must be rejected and retried
+- [x] Prompt template instructing strict separation of visual / dialogue / sound
+- [x] Script text → `Scene` → sequential 12-second `Shot` list via the vLLM adapter
+- [x] Re-ask on validation failure (bounded), with the validation error fed back to the model
+- [x] Tests against mocked responses, including one that leaks dialogue and must be rejected and retried
 
 ---
 

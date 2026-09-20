@@ -2,6 +2,10 @@
 
 ## 2026-09-20
 
+- Add the Evaluator: ffmpeg keyframe extraction, one multimodal scoring call per take, and verdicts persisted as `evaluation.json`
+- Verify caption safety *after* rendering via a first-class `burned_in_text` criterion that triggers a reseeded retry
+- Share the bounded re-ask loop between Director and Evaluator, and move blocking file I/O off the event loop
+- docs: update CHANGELOG for Phase 8
 - Add the generator adapter and stage: a JSON job file, fixed argv with no shell, and distinct errors for exit, timeout and missing output
 - Keep visual prompt, dialogue and sound separate all the way to the process boundary, with negative cues suppressing on-screen text
 - Adopt the run output layout: `runs/<run-id>/shots/<shot-id>/takes/<seed>/` with a `take.json` sidecar; artefact *indexing* remains an open question
@@ -51,7 +55,9 @@
 75f8539ad77b309577db72805ecd3e43b66f9f4d
 9d12b088116b4df3337ef0099ee3f4b1efe623f3
 abfc8d96ad10ba118bd472b3b3889a800994fd45
+b2cb579956fa87d3ae36bb46dd4070d2eb31d1fc
 be391c3b4dd808e2ddc704c11a7f07569c8068e4
 cab6df80b178bbb31d6865c1f924bbfdf627786e
 d08cd2e15566f8e6a9f6c12814c6f70d4bacfa5f
+f9594810e91e7200ce8dc311477f7ee12160007b
 -->

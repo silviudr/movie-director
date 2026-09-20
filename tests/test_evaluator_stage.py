@@ -1,0 +1,211 @@
+"""The evaluator: scoring, the retry signal, and persistence."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+import pytest
+
+from movie_director.adapters import HttpRetrySettings, VllmClient
+from movie_director.adapters.ffmpeg import FfmpegKeyframeExtractor
+from movie_director.config import VllmRoleSettings
+from movie_director.pipeline import ShotContext
+from movie_director.schemas import (
+    AssetKind,
+    EvaluationCriterion,
+    EvaluationReport,
+    RenderResult,
+    ResolvedAsset,
+    Shot,
+    Take,
+)
+from movie_director.stages import EvaluatorError, EvaluatorStage
+from movie_director.stages.prompts import EVALUATOR_SYSTEM_PROMPT
+from movie_director.storage import RunLayout
+from tests.fixtures import load_fixture
+
+FIXTURES = Path(__file__).parent / "fixtures"
+Handler = Callable[[httpx.Request], httpx.Response]
+NO_WAIT = HttpRetrySettings(max_attempts=1, initial_backoff_seconds=0.0, max_backoff_seconds=0.0)
+PROMPT = "Close on Marlowe in the doorway, rain on his shoulders"
+
+
+def _replaying(*fixtures: str) -> tuple[Handler, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        name = fixtures[min(len(seen) - 1, len(fixtures) - 1)]
+        return httpx.Response(200, json=load_fixture(f"vllm/{name}.json"))
+
+    return handler, seen
+
+
+def _context(tmp_path: Path, layout: RunLayout) -> ShotContext:
+    shot = Shot(id="scene-001-shot-000", index=0, visual_prompt=PROMPT, characters=("Marlowe",))
+    reference = tmp_path / "marlowe.png"
+    reference.write_bytes(b"\x89PNG reference")
+    clip = layout.clip_path(shot.id, 42)
+    clip.parent.mkdir(parents=True, exist_ok=True)
+    clip.write_bytes(b"fake clip")
+    take = Take(
+        shot_id=shot.id,
+        attempt=1,
+        seed=42,
+        model_id="fake-video-model",
+        resolved_visual_prompt=PROMPT,
+    )
+    return ShotContext(shot=shot, seed=42).with_artifacts(
+        assets=(
+            ResolvedAsset(
+                character="Marlowe",
+                kind=AssetKind.REFERENCE_IMAGE,
+                path=reference,
+                digest="sha256:a",
+            ),
+        ),
+        take=take,
+        render=RenderResult(take=take, video_path=clip, duration_seconds=12.0, has_audio=False),
+    )
+
+
+def _stage(handler: Handler, layout: RunLayout, **kwargs: object) -> EvaluatorStage:
+    client = VllmClient(
+        "evaluator",
+        VllmRoleSettings(model_id="vl"),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        retry=NO_WAIT,
+    )
+    extractor = FfmpegKeyframeExtractor(
+        ffmpeg=FIXTURES / "fake_ffmpeg.py", ffprobe=FIXTURES / "fake_ffprobe.py", count=3
+    )
+    return EvaluatorStage(client, extractor, layout, **kwargs)  # type: ignore[arg-type]
+
+
+def _layout(tmp_path: Path) -> RunLayout:
+    return RunLayout(output_root=tmp_path / "out", run_id="run-1")
+
+
+@pytest.mark.asyncio
+async def test_a_clean_take_passes_and_needs_no_retry(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_pass")
+    ctx = await _stage(handler, layout).run(_context(tmp_path, layout))
+
+    assert ctx.evaluation is not None
+    assert ctx.evaluation.passed
+    assert not ctx.needs_retry
+    assert ctx.evaluation.failed_criteria == ()
+
+
+@pytest.mark.asyncio
+async def test_character_drift_sets_the_retry_signal(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_drift")
+    ctx = await _stage(handler, layout).run(_context(tmp_path, layout))
+
+    assert ctx.needs_retry
+    assert ctx.evaluation is not None
+    assert ctx.evaluation.failed_criteria == (EvaluationCriterion.CHARACTER_CONSISTENCY,)
+
+
+@pytest.mark.asyncio
+async def test_burned_in_text_sets_the_retry_signal(tmp_path: Path) -> None:
+    """Principle 2 verified after rendering, not only enforced before it."""
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_burned_text")
+    ctx = await _stage(handler, layout).run(_context(tmp_path, layout))
+
+    assert ctx.needs_retry
+    assert ctx.evaluation is not None
+    assert ctx.evaluation.failed_criteria == (EvaluationCriterion.BURNED_IN_TEXT,)
+
+
+@pytest.mark.asyncio
+async def test_keyframes_are_extracted_into_the_take_directory(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_pass")
+    await _stage(handler, layout).run(_context(tmp_path, layout))
+
+    frames = sorted((layout.keyframes_dir("scene-001-shot-000", 42)).iterdir())
+    assert [f.name for f in frames] == ["frame-00.png", "frame-01.png", "frame-02.png"]
+
+
+@pytest.mark.asyncio
+async def test_references_and_keyframes_both_reach_the_model(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, seen = _replaying("eval_pass")
+    await _stage(handler, layout).run(_context(tmp_path, layout))
+
+    body = json.loads(seen[0].content)
+    parts = body["messages"][1]["content"]
+    images = [p for p in parts if p["type"] == "image_url"]
+    assert len(images) == 4, "one reference plus three keyframes"
+    assert all(p["image_url"]["url"].startswith("data:image/") for p in images)
+
+
+@pytest.mark.asyncio
+async def test_the_system_prompt_states_the_scoring_direction(tmp_path: Path) -> None:
+    """The most invertible thing in the phase, so it is asserted rather than assumed."""
+    layout = _layout(tmp_path)
+    handler, seen = _replaying("eval_pass")
+    await _stage(handler, layout).run(_context(tmp_path, layout))
+
+    system = json.loads(seen[0].content)["messages"][0]["content"]
+    assert system == EVALUATOR_SYSTEM_PROMPT
+    assert "HIGHER IS ALWAYS BETTER" in system
+    assert "burned_in_text = 1.0 means NO text is present" in system
+
+
+@pytest.mark.asyncio
+async def test_a_report_missing_a_criterion_is_re_asked(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, seen = _replaying("eval_missing_criterion", "eval_pass")
+    ctx = await _stage(handler, layout, max_reask_attempts=1).run(_context(tmp_path, layout))
+
+    assert len(seen) == 2
+    assert ctx.evaluation is not None
+    assert ctx.evaluation.passed
+    corrective = json.loads(seen[1].content)["messages"][-1]["content"]
+    assert "burned_in_text" in corrective
+
+
+@pytest.mark.asyncio
+async def test_re_ask_exhaustion_raises(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, seen = _replaying("eval_missing_criterion")
+    with pytest.raises(EvaluatorError, match="did not return a valid report"):
+        await _stage(handler, layout, max_reask_attempts=1).run(_context(tmp_path, layout))
+    assert len(seen) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_evaluation_sidecar_is_written_beside_the_take(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_drift")
+    ctx = await _stage(handler, layout).run(_context(tmp_path, layout))
+
+    sidecar = layout.evaluation_path("scene-001-shot-000", 42)
+    assert sidecar.parent == layout.take_dir("scene-001-shot-000", 42)
+    assert EvaluationReport.model_validate_json(sidecar.read_text()) == ctx.evaluation
+
+
+@pytest.mark.asyncio
+async def test_the_configured_threshold_is_applied(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_drift")
+    ctx = await _stage(handler, layout, threshold=0.2).run(_context(tmp_path, layout))
+    assert ctx.evaluation is not None
+    assert ctx.evaluation.passed, "0.31 clears a 0.2 threshold"
+
+
+@pytest.mark.asyncio
+async def test_a_context_with_no_render_is_a_clear_error(tmp_path: Path) -> None:
+    from movie_director.stages.errors import StageError
+
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_pass")
+    shot = Shot(id="s0", index=0, visual_prompt=PROMPT)
+    with pytest.raises(StageError, match="no render to judge"):
+        await _stage(handler, layout).run(ShotContext(shot=shot))

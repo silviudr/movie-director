@@ -11,6 +11,7 @@ from movie_director.pipeline.errors import PipelineError
 
 __all__ = [
     "AdapterError",
+    "FfmpegError",
     "GeneratorError",
     "GeneratorExitError",
     "GeneratorOutputError",
@@ -119,3 +120,14 @@ class GeneratorOutputError(GeneratorError):
             f"the generator exited cleanly for shot {shot_id!r} but produced no file at "
             f"{expected}. The inference script must write its clip to the path given in the job."
         )
+
+
+class FfmpegError(AdapterError):
+    """An ffmpeg or ffprobe invocation failed."""
+
+    def __init__(self, command: str, returncode: int, stderr: str) -> None:
+        self.command = command
+        self.returncode = returncode
+        self.stderr = stderr
+        tail = stderr.strip().splitlines()[-10:]
+        super().__init__(f"{command} exited {returncode}. stderr tail:\n" + "\n".join(tail))

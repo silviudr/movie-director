@@ -1,0 +1,180 @@
+"""Judging a rendered take, and closing the retry loop.
+
+This is where Principle 2 is checked *after* rendering. The Director keeps dialogue out of the
+prompt and the schema enforces it, but a video model can still hallucinate lettering into a frame
+on its own. `burned_in_text` is therefore a first-class criterion, and a take that failed it gets
+reseeded rather than kept.
+
+Rejection stays data: this stage attaches a failing report and stops. Phase 3's runner reads
+`needs_retry` and decides what to do, exactly as it does for every other rejection.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Annotated, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from movie_director.adapters.ffmpeg import KeyframeExtractor
+from movie_director.adapters.messages import Message, image_from_bytes
+from movie_director.adapters.protocols import ChatClient
+from movie_director.pipeline.context import ShotContext
+from movie_director.pipeline.state import StageState
+from movie_director.schemas.assets import AssetKind
+from movie_director.schemas.evaluation import (
+    CriterionScore,
+    EvaluationCriterion,
+    EvaluationReport,
+)
+from movie_director.stages.errors import StageError
+from movie_director.stages.prompts import (
+    EVALUATOR_SYSTEM_PROMPT,
+    evaluator_reask_prompt,
+    evaluator_user_prompt,
+)
+from movie_director.stages.reask import ask_with_reask
+from movie_director.storage import RunLayout
+
+__all__ = ["EvaluationResponse", "EvaluatorError", "EvaluatorStage", "ScoreEntry"]
+
+
+class EvaluatorError(StageError):
+    """The vision model never returned a complete, valid report."""
+
+    def __init__(self, attempts: int, last_feedback: str) -> None:
+        self.attempts = attempts
+        self.last_feedback = last_feedback
+        super().__init__(
+            f"the evaluator did not return a valid report after {attempts} attempt(s). "
+            f"Last problem: {last_feedback}"
+        )
+
+
+class ScoreEntry(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    criterion: EvaluationCriterion
+    score: Annotated[float, Field(ge=0.0, le=1.0)]
+    comment: str = ""
+
+
+class EvaluationResponse(BaseModel):
+    """The verdict as the model returns it.
+
+    Every criterion is required. A partial report would otherwise be scored as if the missing
+    criteria had passed, which is the wrong way for this to fail.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    scores: tuple[ScoreEntry, ...]
+    notes: str = ""
+
+    @model_validator(mode="after")
+    def _every_criterion_scored_exactly_once(self) -> Self:
+        seen = [entry.criterion for entry in self.scores]
+        missing = sorted(set(EvaluationCriterion) - set(seen))
+        duplicates = sorted({c for c in seen if seen.count(c) > 1})
+        if missing or duplicates:
+            parts = []
+            if missing:
+                parts.append(f"missing scores for {[str(c) for c in missing]}")
+            if duplicates:
+                parts.append(f"duplicate scores for {[str(c) for c in duplicates]}")
+            msg = "; ".join(parts) + ". Score each of the five criteria exactly once."
+            raise ValueError(msg)
+        return self
+
+
+class EvaluatorStage:
+    """Scores a rendered take against its references."""
+
+    name = "evaluator"
+    state = StageState.EVALUATING
+    exclusive = False
+    retry_entry = False
+
+    def __init__(
+        self,
+        client: ChatClient,
+        extractor: KeyframeExtractor,
+        layout: RunLayout,
+        *,
+        threshold: float = 0.7,
+        max_reask_attempts: int = 1,
+    ) -> None:
+        self.client = client
+        self.extractor = extractor
+        self.layout = layout
+        self.threshold = threshold
+        self.max_reask_attempts = max_reask_attempts
+
+    async def run(self, ctx: ShotContext) -> ShotContext:
+        if ctx.render is None:
+            msg = f"shot {ctx.shot.id!r} reached the evaluator with no render to judge"
+            raise StageError(msg)
+
+        keyframes = await self.extractor.extract(
+            ctx.render.video_path, into=self.layout.keyframes_dir(ctx.shot.id, ctx.seed)
+        )
+
+        # References first, then keyframes in time order -- the user prompt describes the images
+        # in exactly that order so the model knows which is which.
+        references = tuple(
+            asset.path for asset in ctx.assets if asset.kind is AssetKind.REFERENCE_IMAGE
+        )
+        # Off the event loop: reference images can be several megabytes, and other shots are
+        # meant to be progressing concurrently while this one waits on the vision model.
+        raw = await asyncio.gather(
+            *(asyncio.to_thread(path.read_bytes) for path in (*references, *keyframes))
+        )
+        images = tuple(
+            image_from_bytes(data, _media_type(path))
+            for path, data in zip((*references, *keyframes), raw, strict=True)
+        )
+
+        messages = [
+            Message(role="system", content=EVALUATOR_SYSTEM_PROMPT),
+            Message(
+                role="user",
+                content=evaluator_user_prompt(
+                    ctx.shot.visual_prompt,
+                    reference_count=len(references),
+                    keyframe_count=len(keyframes),
+                ),
+                images=images,
+            ),
+        ]
+
+        response = await ask_with_reask(
+            self.client,
+            messages,
+            EvaluationResponse,
+            max_reask_attempts=self.max_reask_attempts,
+            build_reask=evaluator_reask_prompt,
+            on_exhausted=EvaluatorError,
+        )
+
+        report = EvaluationReport(
+            shot_id=ctx.shot.id,
+            attempt=ctx.attempt,
+            scores=tuple(
+                CriterionScore(criterion=entry.criterion, score=entry.score, comment=entry.comment)
+                for entry in response.scores
+            ),
+            threshold=self.threshold,
+            notes=response.notes,
+        )
+        await asyncio.to_thread(self.layout.write_evaluation, report, seed=ctx.seed)
+        return ctx.with_artifacts(evaluation=report)
+
+
+def _media_type(path: Path) -> str:
+    return {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }.get(path.suffix.lower(), "image/png")

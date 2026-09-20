@@ -19,13 +19,24 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from movie_director.schemas.assets import slugify
+from movie_director.schemas.evaluation import EvaluationReport
 from movie_director.schemas.take import Take
 
-__all__ = ["CLIP_NAME", "JOB_NAME", "SIDECAR_NAME", "RunLayout", "new_run_id"]
+__all__ = [
+    "CLIP_NAME",
+    "EVALUATION_NAME",
+    "JOB_NAME",
+    "KEYFRAMES_DIRNAME",
+    "SIDECAR_NAME",
+    "RunLayout",
+    "new_run_id",
+]
 
 CLIP_NAME = "clip.mp4"
 JOB_NAME = "job.json"
 SIDECAR_NAME = "take.json"
+EVALUATION_NAME = "evaluation.json"
+KEYFRAMES_DIRNAME = "keyframes"
 
 
 def new_run_id() -> str:
@@ -72,4 +83,21 @@ class RunLayout(BaseModel):
         path = self.sidecar_path(take.shot_id, take.seed)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(take.model_dump_json(indent=2))
+        return path
+
+    def evaluation_path(self, shot_id: str, seed: int) -> Path:
+        return self.take_dir(shot_id, seed) / EVALUATION_NAME
+
+    def keyframes_dir(self, shot_id: str, seed: int) -> Path:
+        return self.take_dir(shot_id, seed) / KEYFRAMES_DIRNAME
+
+    def write_evaluation(self, report: EvaluationReport, *, seed: int) -> Path:
+        """Record a verdict beside the take it judged.
+
+        The seed is passed explicitly because a report identifies its take by shot and attempt,
+        while the directory is keyed by seed -- the thing that actually distinguishes two renders.
+        """
+        path = self.evaluation_path(report.shot_id, seed)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(report.model_dump_json(indent=2))
         return path

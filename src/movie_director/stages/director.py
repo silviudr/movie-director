@@ -16,7 +16,6 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from movie_director.adapters.errors import SchemaValidationError
 from movie_director.adapters.messages import Message
 from movie_director.adapters.protocols import ChatClient
 from movie_director.schemas.caption_safety import assert_caption_safe
@@ -39,6 +38,7 @@ from movie_director.stages.prompts import (
     director_user_prompt,
     reask_prompt,
 )
+from movie_director.stages.reask import ask_with_reask
 
 __all__ = [
     "Director",
@@ -166,23 +166,15 @@ class Director:
             ),
         ]
 
-        last_feedback = ""
-        for attempt in range(1, self.max_reask_attempts + 2):
-            try:
-                response = await self.client.complete_structured(messages, DirectorResponse)
-            except SchemaValidationError as exc:
-                last_feedback = exc.feedback
-                if attempt > self.max_reask_attempts:
-                    raise DirectorError(attempt, last_feedback) from exc
-                messages = [
-                    *messages,
-                    Message(role="assistant", content=exc.raw_content),
-                    Message(role="user", content=reask_prompt(exc.feedback)),
-                ]
-                continue
-            return self._assemble(response, scene_id=scene_id, source_text=script_text)
-
-        raise DirectorError(self.max_reask_attempts + 1, last_feedback)
+        response = await ask_with_reask(
+            self.client,
+            messages,
+            DirectorResponse,
+            max_reask_attempts=self.max_reask_attempts,
+            build_reask=reask_prompt,
+            on_exhausted=DirectorError,
+        )
+        return self._assemble(response, scene_id=scene_id, source_text=script_text)
 
     def _assemble(self, response: DirectorResponse, *, scene_id: str, source_text: str) -> Scene:
         """Attach the identity the model was deliberately not asked to invent."""

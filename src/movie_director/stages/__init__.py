@@ -13,6 +13,11 @@ from movie_director.stages.director import (
     DraftSoundCue,
 )
 from movie_director.stages.errors import DirectorError, StageError
+from movie_director.stages.evaluator import (
+    EvaluationResponse,
+    EvaluatorError,
+    EvaluatorStage,
+)
 from movie_director.stages.generator import GeneratorStage
 from movie_director.stages.prompts import (
     DIRECTOR_SYSTEM_PROMPT,
@@ -31,6 +36,9 @@ __all__ = [
     "DraftDialogueLine",
     "DraftShot",
     "DraftSoundCue",
+    "EvaluationResponse",
+    "EvaluatorError",
+    "EvaluatorStage",
     "GeneratorStage",
     "StageError",
     "director_user_prompt",

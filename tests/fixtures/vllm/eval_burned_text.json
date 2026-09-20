@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-eval_burned_text",
+  "object": "chat.completion",
+  "model": "vl",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"scores\": [{\"criterion\": \"character_consistency\", \"score\": 0.95, \"comment\": \"character_consistency looks consistent\"}, {\"criterion\": \"wardrobe_consistency\", \"score\": 0.95, \"comment\": \"wardrobe_consistency looks consistent\"}, {\"criterion\": \"lighting_continuity\", \"score\": 0.95, \"comment\": \"lighting_continuity looks consistent\"}, {\"criterion\": \"visual_artifacts\", \"score\": 0.95, \"comment\": \"visual_artifacts looks consistent\"}, {\"criterion\": \"burned_in_text\", \"score\": 0.05, \"comment\": \"burned_in_text looks consistent\"}], \"notes\": \"garbled subtitles across the lower third\"}"
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

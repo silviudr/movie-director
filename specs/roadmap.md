@@ -105,16 +105,16 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 9: Evaluator Stage
+## Phase 9: Evaluator Stage (Complete)
 
 **Goal:** Catch character drift and artefacts, and trigger reseeded retries.
 
-- [ ] Keyframe extraction from a rendered clip (ffmpeg)
-- [ ] Qwen 2.5-VL scoring of keyframes against character references, via the vLLM adapter
-- [ ] `EvaluationReport` with per-criterion scores and a threshold decision
-- [ ] Burned-in-text detection as an explicit criterion
-- [ ] Failure routes back through `RetryPolicy` with a new seed
-- [ ] Tests: pass, fail-then-pass, fail-until-exhausted
+- [x] Keyframe extraction from a rendered clip (ffmpeg)
+- [x] Qwen 2.5-VL scoring of keyframes against character references, via the vLLM adapter
+- [x] `EvaluationReport` with per-criterion scores and a threshold decision
+- [x] Burned-in-text detection as an explicit criterion
+- [x] Failure routes back through `RetryPolicy` with a new seed
+- [x] Tests: pass, fail-then-pass, fail-until-exhausted
 
 ---
 

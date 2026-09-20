@@ -2,7 +2,9 @@
 
 ## Language & Runtime
 
-- **Python 3.11+** — required for `asyncio.TaskGroup` and `StrEnum`
+- **Python 3.12+** — required for `asyncio.TaskGroup` and `StrEnum`; the 3.12 floor (rather
+  than 3.11) buys PEP 695 type-parameter syntax and materially better error messages, at the
+  cost of excluding some distro-default interpreters. Decided 2026-09-20 during Phase 1 intake.
 - **`src/` layout** package `movie_director`, installed editable for development
 - **uv** — dependency resolution and virtualenv management (`pip` remains a supported fallback;
   nothing in the project may *require* uv)

@@ -46,14 +46,14 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 4: Configuration
+## Phase 4: Configuration (Complete)
 
 **Goal:** Nothing hardcoded to one machine.
 
-- [ ] `pydantic-settings` config: vLLM endpoints per role, model ids, H3 script path, ffmpeg path, asset roots
-- [ ] Layered TOML file + environment variable override
-- [ ] Startup validation with actionable messages for missing/unreachable settings
-- [ ] Tests: layering precedence, validation failures
+- [x] `pydantic-settings` config: vLLM endpoints per role, model ids, H3 script path, ffmpeg path, asset roots
+- [x] Layered TOML file + environment variable override
+- [x] Startup validation with actionable messages for missing/unreachable settings
+- [x] Tests: layering precedence, validation failures
 
 ---
 

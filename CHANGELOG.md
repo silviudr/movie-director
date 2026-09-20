@@ -2,6 +2,9 @@
 
 ## 2026-09-20
 
+- Add layered configuration: explicit args > env > TOML > defaults, frozen `Settings`, redacted API keys
+- Add on-demand preflight checks reporting every missing binary, script, or unreachable endpoint with a remedy
+- docs: update CHANGELOG for Phase 3
 - Add the per-shot state machine: explicit transition table, frozen `ShotContext`, `Stage` protocol
 - Add a retry policy with deterministic reseeding, and a runner with bounded shot concurrency plus an exclusive generator lock
 - Remove the last machine-specific path from the specs and record the private-to-public flip in Phase 12
@@ -21,8 +24,10 @@
 13afebdfaaa6dee119df19784bb8c4461b208bd1
 2a425cda15c6216d14b0f677d5f27b5ce29f3f99
 3e544aa85187e0f477180fcc5bf999a1cd67ad2e
+5ac2a3630a5b2aac73c4a8d1127fa8b01bb673ed
 6231537fd19d48d56f68612441d987eee28c44a0
 6ef3424e7ce6252f5cfeb7705a6e0a28800c8c3a
+9d12b088116b4df3337ef0099ee3f4b1efe623f3
 abfc8d96ad10ba118bd472b3b3889a800994fd45
 be391c3b4dd808e2ddc704c11a7f07569c8068e4
 cab6df80b178bbb31d6865c1f924bbfdf627786e

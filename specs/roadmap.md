@@ -118,15 +118,15 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 10: Post-Production & CLI
+## Phase 10: Post-Production & CLI (Complete)
 
 **Goal:** A complete mocked end-to-end run from the command line.
 
-- [ ] ffmpeg loudness normalisation (EBU R128) per accepted clip
-- [ ] Stitch accepted clips into the final reel
-- [ ] argparse CLI: run a script end-to-end, resume, inspect a run
-- [ ] End-to-end test: script text → final reel, all adapters mocked, including one forced retry
-- [ ] README documents the no-GPU run
+- [x] ffmpeg loudness normalisation (EBU R128) per accepted clip
+- [x] Stitch accepted clips into the final reel
+- [x] argparse CLI: run a script end-to-end, resume, inspect a run
+- [x] End-to-end test: script text → final reel, all adapters mocked, including one forced retry
+- [x] README documents the no-GPU run
 
 ---
 

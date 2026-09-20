@@ -16,9 +16,9 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from movie_director.adapters.errors import (
+    SchemaValidationError,
     VllmRequestError,
     VllmResponseError,
-    VllmSchemaError,
 )
 from movie_director.adapters.messages import Message
 from movie_director.config.settings import VllmRoleSettings
@@ -194,10 +194,10 @@ class VllmClient:
     ) -> ModelT:
         """Ask for, and validate, an instance of `schema`.
 
-        Content that is not JSON, and JSON of the wrong shape, both surface as `VllmSchemaError` --
-        pydantic reports an unparseable body as a `json_invalid` validation error, so one branch
-        covers both. Neither is retried here: the request has to change, and Phase 6 re-asks with
-        `feedback`.
+        Content that is not JSON, and JSON of the wrong shape, both surface as
+        `SchemaValidationError` -- pydantic reports an unparseable body as a `json_invalid`
+        validation error, so one branch covers both. Neither is retried here: the request has
+        to change, and Phase 6 re-asks with `feedback`.
         """
         json_schema = schema.model_json_schema()
         payload = self._payload(
@@ -212,7 +212,7 @@ class VllmClient:
         try:
             return schema.model_validate_json(content)
         except ValidationError as exc:
-            raise VllmSchemaError(
+            raise SchemaValidationError(
                 self.role_name,
                 schema.__name__,
                 content,

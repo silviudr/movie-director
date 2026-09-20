@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-director_empty_shots",
+  "object": "chat.completion",
+  "model": "Qwen/Qwen2.5-72B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"title\":\"Cold Open\",\"shots\":[]}"
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

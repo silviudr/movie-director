@@ -23,7 +23,13 @@ from movie_director.schemas.evaluation import (
     EvaluationReport,
 )
 from movie_director.schemas.scene import Scene
-from movie_director.schemas.shot import DialogueLine, Shot, SoundCue
+from movie_director.schemas.shot import (
+    DialogueLine,
+    Shot,
+    SoundCue,
+    describe_dialogue_leak,
+    find_dialogue_leak,
+)
 from movie_director.schemas.take import RenderResult, Take
 
 __all__ = [
@@ -43,6 +49,8 @@ __all__ = [
     "SoundCue",
     "Take",
     "assert_caption_safe",
+    "describe_dialogue_leak",
+    "find_dialogue_leak",
     "find_violations",
     "format_violations",
 ]

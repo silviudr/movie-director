@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-director_dialogue_leak",
+  "object": "chat.completion",
+  "model": "Qwen/Qwen2.5-72B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"title\":\"Cold Open\",\"shots\":[{\"visual_prompt\":\"Close on Marlowe in the doorway. You never called me back, he says.\",\"dialogue\":[{\"character\":\"Marlowe\",\"text\":\"You never called me back.\"}],\"sound\":[],\"characters\":[\"Marlowe\"],\"duration_seconds\":12.0}]}"
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

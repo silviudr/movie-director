@@ -11,3 +11,11 @@
 - Add the project constitution: mission, tech stack with ADR-001, and a twelve-phase roadmap
 - Open two backlog questions with decision triggers: generator pluggability, asset store layout
 - Adapt the course feature-spec skill to this project's stack and principle checks
+
+<!-- changelog:recorded
+0b229ef6a14e59557cf86402fff114ff107f2eaa
+13afebdfaaa6dee119df19784bb8c4461b208bd1
+3e544aa85187e0f477180fcc5bf999a1cd67ad2e
+abfc8d96ad10ba118bd472b3b3889a800994fd45
+be391c3b4dd808e2ddc704c11a7f07569c8068e4
+-->

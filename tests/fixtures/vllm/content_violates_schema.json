@@ -1,0 +1,15 @@
+{
+  "id": "chatcmpl-0003",
+  "object": "chat.completion",
+  "model": "Qwen/Qwen2.5-72B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"title\": \"Cold Open\", \"shot_count\": \"three\"}"
+      },
+      "finish_reason": "stop"
+    }
+  ]
+}

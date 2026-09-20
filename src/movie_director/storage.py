@@ -24,9 +24,12 @@ from movie_director.schemas.take import Take
 
 __all__ = [
     "CLIP_NAME",
+    "CONCAT_LIST_NAME",
     "EVALUATION_NAME",
     "JOB_NAME",
     "KEYFRAMES_DIRNAME",
+    "NORMALISED_DIRNAME",
+    "REEL_NAME",
     "SIDECAR_NAME",
     "RunLayout",
     "new_run_id",
@@ -37,6 +40,9 @@ JOB_NAME = "job.json"
 SIDECAR_NAME = "take.json"
 EVALUATION_NAME = "evaluation.json"
 KEYFRAMES_DIRNAME = "keyframes"
+REEL_NAME = "reel.mp4"
+NORMALISED_DIRNAME = "normalised"
+CONCAT_LIST_NAME = "concat.txt"
 
 
 def new_run_id() -> str:
@@ -101,3 +107,18 @@ class RunLayout(BaseModel):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(report.model_dump_json(indent=2))
         return path
+
+    @property
+    def normalised_dir(self) -> Path:
+        return self.run_dir / NORMALISED_DIRNAME
+
+    def normalised_path(self, index: int, shot_id: str) -> Path:
+        return self.normalised_dir / f"{index:03d}-{slugify(shot_id)}.mp4"
+
+    @property
+    def reel_path(self) -> Path:
+        return self.run_dir / REEL_NAME
+
+    @property
+    def concat_list_path(self) -> Path:
+        return self.run_dir / CONCAT_LIST_NAME

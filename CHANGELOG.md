@@ -2,6 +2,10 @@
 
 ## 2026-09-20
 
+- Add post-production: two-pass loudness normalisation per clip, then stream-copy concatenation with a re-encode fallback
+- Add the composition root and a `movie-director` CLI with `run`, `inspect` and `preflight`
+- Add `--resume`, reusing takes already accepted on disk without introducing any state file
+- docs: update CHANGELOG for Phase 9
 - Add the Evaluator: ffmpeg keyframe extraction, one multimodal scoring call per take, and verdicts persisted as `evaluation.json`
 - Verify caption safety *after* rendering via a first-class `burned_in_text` criterion that triggers a reseeded retry
 - Share the bounded re-ask loop between Director and Evaluator, and move blocking file I/O off the event loop
@@ -53,10 +57,12 @@
 709a655299cc0c240febc2b324265841c33ac565
 71273b89220c70b0a832dc8710cae096ed9b2fa5
 75f8539ad77b309577db72805ecd3e43b66f9f4d
+8b7b9ca72f2fe5ef7f5c8bb453a03c4f4c338601
 9d12b088116b4df3337ef0099ee3f4b1efe623f3
 abfc8d96ad10ba118bd472b3b3889a800994fd45
 b2cb579956fa87d3ae36bb46dd4070d2eb31d1fc
 be391c3b4dd808e2ddc704c11a7f07569c8068e4
+bf1a9809c91faa710304251de1c727cf126a544c
 cab6df80b178bbb31d6865c1f924bbfdf627786e
 d08cd2e15566f8e6a9f6c12814c6f70d4bacfa5f
 f9594810e91e7200ce8dc311477f7ee12160007b

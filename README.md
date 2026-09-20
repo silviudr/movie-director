@@ -7,10 +7,10 @@ The pipeline is the product. A Director model slices a script into fixed-length 
 Manager binds character references and voice clips to each one, a video model renders them, an
 Evaluator checks continuity and reseeds failures, and ffmpeg normalises and stitches the result.
 
-> **Status: Phase 1 of 12 — project scaffold only.**
-> None of the pipeline described above is implemented yet. This repository currently contains the
-> project constitution, a phase roadmap, and an empty, fully-configured package. If you cloned this
-> expecting a working tool, come back later.
+> **Status: Phase 10 of 12.** The pipeline runs end to end — script text in, assembled reel out —
+> but **entirely against mocked models**. No weights are loaded yet. Phase 11 is the first time
+> real inference runs; until then this is a fully-tested skeleton with stand-ins where the models
+> will go.
 
 ## Requirements
 
@@ -37,6 +37,73 @@ ruff check .    # lint
 ruff format --check .
 mypy            # strict, covers the package and the tests
 ```
+
+The suite needs no GPU, no network and no ffmpeg: model calls go through a fake HTTP transport,
+and ffmpeg and the video generator are stand-in scripts under `tests/fixtures/`.
+
+## Running it
+
+```bash
+movie-director preflight                        # check binaries, scripts and endpoints
+movie-director run --script script.txt          # film it
+movie-director inspect --run-id <id>            # what happened, take by take
+```
+
+Configuration is layered: explicit arguments beat environment variables, which beat a TOML file,
+which beats the defaults. The file is found at `$MOVIE_DIRECTOR_CONFIG`, else `./movie-director.toml`.
+
+```toml
+[paths]
+asset_root = "assets"
+output_root = "output"
+
+[vllm.director]
+base_url = "http://localhost:8000/v1"
+model_id = "Qwen/Qwen2.5-72B-Instruct"
+
+[generator]
+script_path = "scripts/generate_video.py"
+model_id = "MiniMax-H3"
+
+[pipeline]
+shot_duration_seconds = 12.0
+max_attempts = 3
+max_concurrent_shots = 2
+```
+
+### Character assets
+
+Reference material lives in a directory per character. A reference image is always required; a
+voice clip is required only for characters who speak.
+
+```
+assets/characters/marlowe/marlowe-01.png
+assets/characters/marlowe/marlowe-voice.wav
+assets/characters/dr-evelyn-watts/evelyn.jpg
+```
+
+### What a run leaves behind
+
+```
+output/runs/<run-id>/
+  shots/<shot-id>/takes/<seed>/
+    job.json         what was sent to the generator
+    clip.mp4         what came back
+    take.json        seed, model id, resolved prompt, asset digests
+    evaluation.json  the verdict, per criterion
+    keyframes/       the frames the evaluator looked at
+  normalised/        loudness-corrected clips, in shot order
+  reel.mp4           the finished cut
+```
+
+`--resume` reuses any take already accepted in that run directory, so a crash costs you nothing
+but the shots that had not finished. There is no state file: the artefacts are the state.
+
+### Trying it without any models
+
+Point the config at the stand-ins in `tests/fixtures/` and a run completes with no GPU, no network
+and no ffmpeg — the same path the test suite exercises. See `tests/test_cli.py` for a worked
+example.
 
 ## How this project is built
 

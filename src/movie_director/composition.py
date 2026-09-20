@@ -1,0 +1,221 @@
+"""The composition root: where `Settings` finally meets the stages.
+
+The only module that reads configuration and builds components. Everything below it takes what it
+needs as arguments, which is what has kept `pipeline/` free of `config/` for ten phases.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from movie_director.adapters.ffmpeg import FfmpegKeyframeExtractor
+from movie_director.adapters.generator import SubprocessRenderer
+from movie_director.adapters.protocols import ChatClient
+from movie_director.adapters.vllm import VllmClient
+from movie_director.config.settings import Settings
+from movie_director.pipeline.runner import Pipeline
+from movie_director.schemas.evaluation import EvaluationReport
+from movie_director.schemas.scene import Scene
+from movie_director.schemas.shot import Shot
+from movie_director.stages.assets import AssetLibrary, AssetManagerStage
+from movie_director.stages.director import Director
+from movie_director.stages.evaluator import EvaluatorStage
+from movie_director.stages.generator import GeneratorStage
+from movie_director.stages.post import AcceptedClip, PostProduction
+from movie_director.storage import RunLayout, new_run_id
+
+__all__ = [
+    "RunSummary",
+    "build_pipeline",
+    "find_accepted_take",
+    "run_script",
+    "summarise_run",
+]
+
+
+class RunSummary(BaseModel):
+    """What a finished run produced."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: Annotated[str, Field(min_length=1)]
+    scene_title: str
+    reel_path: Path | None
+    accepted: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
+    resumed: tuple[str, ...] = ()
+
+    @property
+    def total_shots(self) -> int:
+        return len(self.accepted) + len(self.failed) + len(self.resumed)
+
+
+def find_accepted_take(layout: RunLayout, shot_id: str) -> tuple[int, Path] | None:
+    """Return the seed and clip of an already-accepted take, if one is on disk.
+
+    This is all `--resume` needs. The Evaluator's `evaluation.json` from Phase 9 already records
+    the verdict, so resume adds no bookkeeping of its own: the artefacts are the state, which is
+    why this does not contradict ADR-001's rejection of durable execution.
+    """
+    takes_dir = layout.shot_dir(shot_id) / "takes"
+    if not takes_dir.is_dir():
+        return None
+    for take_dir in sorted(takes_dir.iterdir(), key=lambda p: p.name):
+        verdict = take_dir / "evaluation.json"
+        clip = take_dir / "clip.mp4"
+        if not verdict.is_file() or not clip.is_file():
+            continue
+        with contextlib.suppress(ValueError):
+            if EvaluationReport.model_validate_json(verdict.read_text()).passed:
+                return int(take_dir.name), clip
+    return None
+
+
+def build_pipeline(
+    settings: Settings, layout: RunLayout, *, evaluator_client: ChatClient | None = None
+) -> tuple[Pipeline, list[VllmClient]]:
+    """Assemble the three per-shot stages. Returns any clients it created, for closing."""
+    created: list[VllmClient] = []
+
+    client: ChatClient | None = evaluator_client
+    if client is None:
+        owned = VllmClient("evaluator", settings.vllm.evaluator)
+        created.append(owned)
+        client = owned
+
+    stages = (
+        AssetManagerStage(AssetLibrary(settings.paths.asset_root)),
+        GeneratorStage(
+            SubprocessRenderer(settings.generator, layout),
+            layout,
+            model_id=settings.generator.model_id,
+        ),
+        EvaluatorStage(
+            client,
+            FfmpegKeyframeExtractor(ffmpeg=settings.paths.ffmpeg, ffprobe=settings.paths.ffprobe),
+            layout,
+            threshold=settings.pipeline.evaluation_threshold,
+        ),
+    )
+    pipeline = Pipeline(
+        stages,
+        retry_policy=settings.pipeline.retry_policy(),
+        max_concurrent_shots=settings.pipeline.max_concurrent_shots,
+    )
+    return pipeline, created
+
+
+async def run_script(
+    settings: Settings,
+    script_text: str,
+    *,
+    run_id: str | None = None,
+    resume: bool = False,
+    base_seed: int = 0,
+    director_client: ChatClient | None = None,
+    evaluator_client: ChatClient | None = None,
+) -> RunSummary:
+    """Script text in, finished reel out."""
+    run_id = run_id or new_run_id()
+    layout = RunLayout(output_root=settings.paths.output_root, run_id=run_id)
+    created: list[VllmClient] = []
+
+    dclient: ChatClient | None = director_client
+    if dclient is None:
+        owned = VllmClient("director", settings.vllm.director)
+        created.append(owned)
+        dclient = owned
+
+    try:
+        director = Director(
+            dclient,
+            target_duration_seconds=settings.pipeline.shot_duration_seconds,
+        )
+        scene = await director.direct(script_text, scene_id=run_id)
+
+        pipeline, more = build_pipeline(settings, layout, evaluator_client=evaluator_client)
+        created.extend(more)
+
+        clips, resumed, to_run = _partition(scene, layout, resume=resume)
+        report = await pipeline.run(to_run, base_seed=base_seed) if to_run else None
+
+        accepted: list[str] = []
+        failed: list[str] = []
+        if report is not None:
+            for ctx in report.accepted:
+                accepted.append(ctx.shot.id)
+                if ctx.render is not None:
+                    clips.append((ctx.shot.index, ctx.shot.id, ctx.render.video_path))
+            failed = [ctx.shot.id for ctx in report.failed]
+
+        reel: Path | None = None
+        if clips:
+            post = PostProduction(layout, ffmpeg=settings.paths.ffmpeg)
+            reel = await post.assemble(clips)
+
+        return RunSummary(
+            run_id=run_id,
+            scene_title=scene.title,
+            reel_path=reel,
+            accepted=tuple(accepted),
+            failed=tuple(failed),
+            resumed=tuple(resumed),
+        )
+    finally:
+        for client in created:
+            await client.aclose()
+
+
+def _partition(
+    scene: Scene, layout: RunLayout, *, resume: bool
+) -> tuple[list[AcceptedClip], list[str], list[Shot]]:
+    """Split shots into those already rendered and accepted, and those still to run."""
+    clips: list[AcceptedClip] = []
+    resumed: list[str] = []
+    to_run: list[Shot] = []
+
+    for shot in scene.shots:
+        existing = find_accepted_take(layout, shot.id) if resume else None
+        if existing is None:
+            to_run.append(shot)
+        else:
+            _seed, clip = existing
+            clips.append((shot.index, shot.id, clip))
+            resumed.append(shot.id)
+    return clips, resumed, to_run
+
+
+def summarise_run(layout: RunLayout) -> Sequence[str]:
+    """Human-readable lines describing what is on disk for a run.
+
+    Also the honest current answer to the backlog indexing question: if reading this across many
+    runs becomes painful, that is the evidence an index would need.
+    """
+    lines: list[str] = [f"run {layout.run_id}  ({layout.run_dir})"]
+    shots_dir = layout.run_dir / "shots"
+    if not shots_dir.is_dir():
+        lines.append("  no shots recorded")
+        return lines
+
+    for shot_dir in sorted(shots_dir.iterdir()):
+        lines.append(f"  shot {shot_dir.name}")
+        takes = shot_dir / "takes"
+        if not takes.is_dir():
+            continue
+        for take_dir in sorted(takes.iterdir(), key=lambda p: int(p.name)):
+            verdict = take_dir / "evaluation.json"
+            if not verdict.is_file():
+                lines.append(f"    seed {take_dir.name}: no verdict recorded")
+                continue
+            report = EvaluationReport.model_validate_json(verdict.read_text())
+            status = "accepted" if report.passed else "rejected"
+            failures = ", ".join(str(c) for c in report.failed_criteria) or "-"
+            lines.append(f"    seed {take_dir.name}: {status}  failed: {failures}")
+    if layout.reel_path.is_file():
+        lines.append(f"  reel: {layout.reel_path}")
+    return lines

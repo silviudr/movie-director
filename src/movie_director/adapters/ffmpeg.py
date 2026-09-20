@@ -8,16 +8,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import re
 from pathlib import Path
 from typing import Protocol, runtime_checkable
+
+from pydantic import BaseModel, ConfigDict
 
 from movie_director.adapters.errors import FfmpegError
 
 __all__ = [
     "FfmpegKeyframeExtractor",
     "KeyframeExtractor",
+    "LoudnessMeasurement",
+    "concat_clips",
     "extract_keyframes",
     "keyframe_fractions",
+    "measure_loudness",
+    "normalise_loudness",
     "probe_duration",
 ]
 
@@ -154,3 +162,138 @@ class FfmpegKeyframeExtractor:
             into=into,
             timeout_seconds=self.timeout_seconds,
         )
+
+
+class LoudnessMeasurement(BaseModel):
+    """What the first `loudnorm` pass measured, fed into the second."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    input_i: str
+    input_tp: str
+    input_lra: str
+    input_thresh: str
+    target_offset: str
+
+
+_JSON_OBJECT = re.compile(r"\{[^{}]*\}", re.DOTALL)
+
+
+async def measure_loudness(
+    clip: Path, *, ffmpeg: Path, timeout_seconds: float = 120.0
+) -> LoudnessMeasurement:
+    """First pass of EBU R128 normalisation.
+
+    ffmpeg prints the measurement as a JSON object on stderr, after its usual banner, so the
+    object is located rather than the whole stream parsed.
+    """
+    _, stderr = await _run(
+        [
+            str(ffmpeg),
+            "-nostdin",
+            "-i",
+            str(clip),
+            "-af",
+            "loudnorm=print_format=json",
+            "-f",
+            "null",
+            "-",
+        ],
+        timeout_seconds=timeout_seconds,
+    )
+    matches = _JSON_OBJECT.findall(stderr)
+    for candidate in reversed(matches):
+        try:
+            payload = json.loads(candidate)
+        except ValueError:
+            continue
+        if "input_i" in payload:
+            return LoudnessMeasurement.model_validate(payload)
+    raise FfmpegError(str(ffmpeg), 0, f"no loudnorm measurement found in output:\n{stderr[-500:]}")
+
+
+async def normalise_loudness(
+    clip: Path,
+    destination: Path,
+    *,
+    ffmpeg: Path,
+    measurement: LoudnessMeasurement,
+    target_i: float = -16.0,
+    target_tp: float = -1.5,
+    target_lra: float = 11.0,
+    timeout_seconds: float = 120.0,
+) -> Path:
+    """Second pass, applying the measured values so shot-to-shot levels actually match."""
+    await asyncio.to_thread(destination.parent.mkdir, parents=True, exist_ok=True)
+    filt = (
+        f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}"
+        f":measured_I={measurement.input_i}"
+        f":measured_TP={measurement.input_tp}"
+        f":measured_LRA={measurement.input_lra}"
+        f":measured_thresh={measurement.input_thresh}"
+        f":offset={measurement.target_offset}"
+        f":linear=true:print_format=summary"
+    )
+    await _run(
+        [str(ffmpeg), "-nostdin", "-y", "-i", str(clip), "-af", filt, str(destination)],
+        timeout_seconds=timeout_seconds,
+    )
+    return destination
+
+
+async def concat_clips(
+    clips: list[Path],
+    destination: Path,
+    *,
+    ffmpeg: Path,
+    list_path: Path,
+    timeout_seconds: float = 300.0,
+) -> Path:
+    """Join clips into one file.
+
+    Stream copy first: one model produced every clip, so they almost always share a codec and the
+    copy is instant and lossless. Re-encode only if that fails, rather than ending a run at its
+    very last step.
+    """
+    if not clips:
+        msg = "cannot concatenate an empty list of clips"
+        raise ValueError(msg)
+
+    await asyncio.to_thread(list_path.parent.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(
+        list_path.write_text,
+        "".join(f"file '{clip.resolve()}'\n" for clip in clips),
+    )
+    await asyncio.to_thread(destination.parent.mkdir, parents=True, exist_ok=True)
+
+    copy_argv = [
+        str(ffmpeg),
+        "-nostdin",
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        str(list_path),
+        "-c",
+        "copy",
+        str(destination),
+    ]
+    try:
+        await _run(copy_argv, timeout_seconds=timeout_seconds)
+    except FfmpegError:
+        reencode_argv = [
+            str(ffmpeg),
+            "-nostdin",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(list_path),
+            str(destination),
+        ]
+        await _run(reencode_argv, timeout_seconds=timeout_seconds)
+    return destination

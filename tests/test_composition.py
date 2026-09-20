@@ -1,0 +1,168 @@
+"""The composition root: a whole run from script text to reel, with everything faked."""
+
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+import pytest
+
+from movie_director.adapters import HttpRetrySettings, VllmClient
+from movie_director.composition import RunSummary, find_accepted_take, run_script
+from movie_director.config import Settings, VllmRoleSettings, load_settings
+from movie_director.storage import RunLayout
+from tests.fixtures import load_fixture
+
+FIXTURES = Path(__file__).parent / "fixtures"
+Handler = Callable[[httpx.Request], httpx.Response]
+NO_WAIT = HttpRetrySettings(max_attempts=1, initial_backoff_seconds=0.0, max_backoff_seconds=0.0)
+SCRIPT = "INT. LOBBY - NIGHT\nMarlowe steps in from the rain."
+
+
+def _settings(asset_tree: Path, tmp_path: Path) -> Settings:
+    return load_settings(
+        None,
+        paths={
+            "asset_root": str(asset_tree),
+            "ffmpeg": str(FIXTURES / "fake_ffmpeg.py"),
+            "ffprobe": str(FIXTURES / "fake_ffprobe.py"),
+            "output_root": str(tmp_path / "out"),
+        },
+        generator={
+            "script_path": str(FIXTURES / "fake_inference.py"),
+            "python_executable": sys.executable,
+            "model_id": "fake-video-model",
+        },
+        pipeline={"max_attempts": 3, "max_concurrent_shots": 2},
+    )
+
+
+def _client(role: str, *fixtures: str) -> tuple[VllmClient, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        name = fixtures[min(len(seen) - 1, len(fixtures) - 1)]
+        return httpx.Response(200, json=load_fixture(f"vllm/{name}.json"))
+
+    client = VllmClient(
+        role,
+        VllmRoleSettings(model_id="m"),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        retry=NO_WAIT,
+    )
+    return client, seen
+
+
+async def _run(
+    asset_tree: Path,
+    tmp_path: Path,
+    *,
+    verdicts: tuple[str, ...] = ("eval_pass",),
+    run_id: str = "run-1",
+    resume: bool = False,
+) -> RunSummary:
+    director, _ = _client("director", "director_valid")
+    evaluator, _ = _client("evaluator", *verdicts)
+    return await run_script(
+        _settings(asset_tree, tmp_path),
+        SCRIPT,
+        run_id=run_id,
+        resume=resume,
+        base_seed=42,
+        director_client=director,
+        evaluator_client=evaluator,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_full_run_produces_a_reel(asset_tree: Path, tmp_path: Path) -> None:
+    summary = await _run(asset_tree, tmp_path)
+
+    assert summary.scene_title == "Cold Open"
+    assert summary.total_shots == 2
+    assert len(summary.accepted) == 2
+    assert summary.failed == ()
+    assert summary.reel_path is not None
+    assert summary.reel_path.is_file()
+    assert summary.reel_path.read_bytes().startswith(b"REEL:")
+
+
+@pytest.mark.asyncio
+async def test_a_forced_retry_still_reaches_a_reel(asset_tree: Path, tmp_path: Path) -> None:
+    """One take rejected for burned-in text, reseeded, then accepted."""
+    summary = await _run(asset_tree, tmp_path, verdicts=("eval_burned_text", "eval_pass"))
+    assert summary.reel_path is not None
+    assert summary.reel_path.is_file()
+    assert len(summary.accepted) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_shots_are_reported_and_excluded_from_the_reel(
+    asset_tree: Path, tmp_path: Path
+) -> None:
+    summary = await _run(asset_tree, tmp_path, verdicts=("eval_drift",))
+    assert summary.accepted == ()
+    assert len(summary.failed) == 2
+    assert summary.reel_path is None, "a reel of nothing should not be produced"
+
+
+@pytest.mark.asyncio
+async def test_the_run_directory_holds_takes_and_verdicts(asset_tree: Path, tmp_path: Path) -> None:
+    summary = await _run(asset_tree, tmp_path)
+    layout = RunLayout(output_root=tmp_path / "out", run_id=summary.run_id)
+    for shot_id in summary.accepted:
+        assert find_accepted_take(layout, shot_id) is not None
+
+
+@pytest.mark.asyncio
+async def test_resume_skips_shots_already_accepted(asset_tree: Path, tmp_path: Path) -> None:
+    first = await _run(asset_tree, tmp_path, run_id="run-resume")
+    assert len(first.accepted) == 2
+
+    second = await _run(asset_tree, tmp_path, run_id="run-resume", resume=True)
+
+    assert len(second.resumed) == 2, "both shots were already accepted on disk"
+    assert second.accepted == ()
+    assert second.reel_path is not None
+
+
+@pytest.mark.asyncio
+async def test_resume_without_prior_artifacts_behaves_like_a_fresh_run(
+    asset_tree: Path, tmp_path: Path
+) -> None:
+    summary = await _run(asset_tree, tmp_path, run_id="never-run-before", resume=True)
+    assert summary.resumed == ()
+    assert len(summary.accepted) == 2
+
+
+@pytest.mark.asyncio
+async def test_resume_adds_no_state_file(asset_tree: Path, tmp_path: Path) -> None:
+    """ADR-001: the artefacts are the state. Nothing new is written to track progress."""
+    summary = await _run(asset_tree, tmp_path, run_id="run-state")
+    layout = RunLayout(output_root=tmp_path / "out", run_id=summary.run_id)
+    top_level = {p.name for p in layout.run_dir.iterdir()}
+    assert top_level <= {"shots", "normalised", "reel.mp4", "concat.txt"}
+
+
+@pytest.mark.asyncio
+async def test_injected_clients_are_not_closed(asset_tree: Path, tmp_path: Path) -> None:
+    director, _ = _client("director", "director_valid")
+    evaluator, _ = _client("evaluator", "eval_pass")
+    await run_script(
+        _settings(asset_tree, tmp_path),
+        SCRIPT,
+        run_id="run-clients",
+        director_client=director,
+        evaluator_client=evaluator,
+    )
+    assert not director._client.is_closed
+    assert not evaluator._client.is_closed
+
+
+@pytest.mark.asyncio
+async def test_find_accepted_take_ignores_rejected_ones(asset_tree: Path, tmp_path: Path) -> None:
+    summary = await _run(asset_tree, tmp_path, verdicts=("eval_drift",), run_id="run-rejected")
+    layout = RunLayout(output_root=tmp_path / "out", run_id=summary.run_id)
+    for shot_id in summary.failed:
+        assert find_accepted_take(layout, shot_id) is None

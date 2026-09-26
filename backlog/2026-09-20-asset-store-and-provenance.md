@@ -76,9 +76,15 @@ the tree actually painful?" — and there have been zero runs against real model
 query layer before anyone has wanted to query anything would be speculative, and the sidecars
 mean nothing is being lost in the meantime.
 
+**After the first real renders (Phase 11, 2026-09-26) — reviewed, still "not yet".**
+
+One real run exists: four shots, five takes, five verdicts. `movie-director inspect` answered every
+question about it directly from the sidecars, including which take failed and why. The pain an
+index would relieve is *cross-run* querying, and there is exactly one run. The question stays open.
+
 ### Next trigger
 
-**After the first real renders in Phase 11.** At that point there will be genuine runs with
+**After a dozen real runs.** At that point there will be genuine runs with
 genuine retries on disk, and the question becomes measurable rather than hypothetical: go and
 try to answer "which shots failed the burned-in-text check, and how many retries did they
 cost?" by hand. If that is annoying, build option B.

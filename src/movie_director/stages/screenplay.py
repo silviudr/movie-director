@@ -1,0 +1,77 @@
+"""Reading the dialogue out of a screenplay, to check the Director did not drop any.
+
+Found on real hardware in Phase 11: about one reply in seven from a real model was schema-valid
+but silently omitted the script's only spoken line. No validator on the reply alone can catch that
+-- an empty dialogue list is legal -- but the source can. Screenplay format marks dialogue
+unambiguously: a character cue in capitals on its own line, then the lines until a blank one.
+
+Scripts not written in screenplay format yield nothing, so they are simply not checked.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+__all__ = ["ScriptLine", "extract_dialogue", "missing_dialogue"]
+
+ScriptLine = tuple[str, str]
+"""Speaker and what they say."""
+
+_CUE = re.compile(
+    r"^(?P<name>[A-Z][A-Z0-9 .'\-]{0,40}?)\s*(?:\((?:V\.O\.|O\.S\.|O\.C\.|CONT'D)\))?$"
+)
+_NOT_A_CUE = ("INT.", "EXT.", "INT/EXT", "I/E", "FADE", "CUT TO", "DISSOLVE", "SMASH")
+_WORD = re.compile(r"[a-z0-9']+")
+
+
+def extract_dialogue(script: str) -> list[ScriptLine]:
+    """Every (speaker, line) in a screenplay-formatted script, in order."""
+    found: list[ScriptLine] = []
+    lines = script.splitlines()
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].strip()
+        match = _CUE.match(stripped)
+        is_cue = (
+            match is not None
+            and not stripped.endswith(":")
+            and not stripped.startswith(_NOT_A_CUE)
+            and any(ch.isalpha() for ch in stripped)
+        )
+        if not is_cue or match is None:
+            index += 1
+            continue
+        spoken: list[str] = []
+        index += 1
+        while index < len(lines) and lines[index].strip():
+            text = lines[index].strip()
+            if not (text.startswith("(") and text.endswith(")")):  # skip parentheticals
+                spoken.append(text)
+            index += 1
+        if spoken:
+            found.append((match.group("name").strip(), " ".join(spoken)))
+    return found
+
+
+def _words(text: str) -> list[str]:
+    return _WORD.findall(text.casefold())
+
+
+def missing_dialogue(
+    script_lines: Iterable[ScriptLine], spoken: Iterable[str], *, coverage: float = 0.6
+) -> list[ScriptLine]:
+    """Script lines whose words are mostly absent from what the breakdown has characters say.
+
+    Deliberately lenient: a model may split a line across shots or tidy its punctuation, and that
+    is fine. Only a line that has substantially disappeared counts as missing.
+    """
+    heard = set()
+    for text in spoken:
+        heard.update(_words(text))
+    missing: list[ScriptLine] = []
+    for speaker, line in script_lines:
+        words = _words(line)
+        if words and sum(w in heard for w in words) / len(words) < coverage:
+            missing.append((speaker, line))
+    return missing

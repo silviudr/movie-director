@@ -305,3 +305,21 @@ def test_backoff_is_exponential_and_capped() -> None:
         initial_backoff_seconds=1.0, backoff_multiplier=2.0, max_backoff_seconds=5.0
     )
     assert [retry.delay_for(n) for n in (1, 2, 3, 4, 5)] == [1.0, 2.0, 4.0, 5.0, 5.0]
+
+
+@pytest.mark.asyncio
+async def test_configured_request_options_reach_every_request() -> None:
+    handler, seen = _recording()
+    settings = VllmRoleSettings(
+        model_id="m", request_options={"chat_template_kwargs": {"enable_thinking": False}}
+    )
+    client = VllmClient(
+        "director",
+        settings,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        retry=NO_WAIT,
+    )
+    await _ask(client)
+    body = json.loads(seen[0].content)
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["response_format"]["type"] == "json_schema"

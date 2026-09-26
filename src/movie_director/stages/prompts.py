@@ -28,7 +28,8 @@ part of this task.
 1. visual_prompt - ONLY what the camera sees. Framing, subject, action, lighting, weather, \
 lens, movement. It describes a silent image.
 2. dialogue - the spoken lines, each with the character who speaks it.
-3. sound - non-speech audio: rain, traffic, a door, score.
+3. sound - non-speech audio heard inside the scene: rain, traffic, a door.
+4. music - optional score the characters cannot hear. Leave empty for none.
 
 THE RULE: never put spoken words, or any instruction to display text, into visual_prompt.
 

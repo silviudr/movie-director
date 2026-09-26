@@ -69,6 +69,14 @@ class VllmRoleSettings(BaseModel):
 
     timeout_seconds: PositiveFloat = 120.0
 
+    request_options: dict[str, object] = Field(default_factory=dict)
+    """Extra fields merged into every chat request for this role.
+
+    Model-specific knobs live here rather than in code -- for example
+    `{chat_template_kwargs = {enable_thinking = false}}` for a Qwen3 reasoning model, whose
+    thinking would otherwise precede every structured reply.
+    """
+
 
 class VllmSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")

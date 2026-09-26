@@ -39,6 +39,7 @@ from movie_director.stages.prompts import (
     reask_prompt,
 )
 from movie_director.stages.reask import ask_with_reask
+from movie_director.stages.screenplay import extract_dialogue, missing_dialogue
 
 __all__ = [
     "Director",
@@ -78,6 +79,7 @@ class DraftShot(BaseModel):
     dialogue: tuple[DraftDialogueLine, ...] = ()
     sound: tuple[DraftSoundCue, ...] = ()
     characters: tuple[str, ...] = ()
+    music: str = ""
     duration_seconds: (
         Annotated[float, Field(ge=MIN_SHOT_DURATION_SECONDS, le=MAX_SHOT_DURATION_SECONDS)] | None
     ) = None
@@ -87,6 +89,11 @@ class DraftShot(BaseModel):
     def _visual_prompt_is_caption_safe(cls, value: str) -> str:
         return assert_caption_safe(value, field="visual_prompt")
 
+    @field_validator("music")
+    @classmethod
+    def _music_is_caption_safe(cls, value: str) -> str:
+        return assert_caption_safe(value, field="music") if value else value
+
     @model_validator(mode="after")
     def _dialogue_does_not_leak_into_visual_prompt(self) -> Self:
         leak = find_dialogue_leak(self.visual_prompt, self.as_dialogue_lines())
@@ -94,17 +101,44 @@ class DraftShot(BaseModel):
             raise ValueError(describe_dialogue_leak(leak))
         return self
 
-    @model_validator(mode="after")
-    def _speakers_are_known_characters(self) -> Self:
-        unknown = sorted({line.character for line in self.dialogue} - set(self.characters))
-        if unknown:
-            msg = (
-                f"dialogue names {unknown} but `characters` is {list(self.characters)}. Every "
-                f"speaker must be listed in `characters` so the asset manager can bind a "
-                f"reference image and voice clip to them."
+    @model_validator(mode="before")
+    @classmethod
+    def _list_every_speaker(cls, data: object) -> object:
+        """Repair, don't reject: make sure every speaker appears in `characters`.
+
+        Found on real hardware in Phase 11. A real model repeatedly wrote a line of dialogue while
+        leaving its speaker out of `characters`, exhausting the re-ask budget -- and in one run it
+        satisfied the validator by *deleting the dialogue*. Keeping the two lists consistent is
+        bookkeeping the caller does perfectly and a model does badly, the same reason Phase 6
+        stopped asking for ids and indices. Names are matched case-insensitively, so a screenplay's
+        `MARLOWE` resolves to the listed `Marlowe` rather than becoming a second character.
+
+        The domain `Shot` keeps its strict check; this only guarantees assembly can satisfy it.
+        """
+        if not isinstance(data, dict):
+            return data
+        characters = [c for c in data.get("characters") or () if isinstance(c, str)]
+        canonical = {name.casefold(): name for name in characters}
+        repaired: list[object] = []
+        for line in data.get("dialogue") or ():
+            name = (
+                line.get("character")
+                if isinstance(line, dict)
+                else getattr(line, "character", None)
             )
-            raise ValueError(msg)
-        return self
+            if not isinstance(name, str) or not name.strip():
+                repaired.append(line)
+                continue
+            listed = canonical.setdefault(name.casefold(), name)
+            if listed == name and name not in characters:
+                characters.append(name)
+            if isinstance(line, dict):
+                repaired.append({**line, "character": listed})
+            elif isinstance(line, DraftDialogueLine):
+                repaired.append(line.model_copy(update={"character": listed}))
+            else:
+                repaired.append(line)
+        return {**data, "characters": characters, "dialogue": repaired}
 
     def as_dialogue_lines(self) -> tuple[DialogueLine, ...]:
         return tuple(DialogueLine(character=d.character, text=d.text) for d in self.dialogue)
@@ -117,6 +151,7 @@ class DraftShot(BaseModel):
             dialogue=self.as_dialogue_lines(),
             sound=tuple(SoundCue(description=s.description) for s in self.sound),
             characters=self.characters,
+            music=self.music,
             duration_seconds=self.duration_seconds
             if self.duration_seconds is not None
             else default_duration,
@@ -166,6 +201,20 @@ class Director:
             ),
         ]
 
+        script_lines = extract_dialogue(script_text)
+
+        def dialogue_is_complete(reply: DirectorResponse) -> str | None:
+            spoken = [line.text for shot in reply.shots for line in shot.dialogue]
+            missing = missing_dialogue(script_lines, spoken)
+            if not missing:
+                return None
+            listed = "\n".join(f'  - {speaker}: "{line}"' for speaker, line in missing)
+            return (
+                "The breakdown leaves out dialogue that is in the script. Every spoken line must "
+                "appear in the `dialogue` of the shot where it is spoken, attributed to its "
+                f"speaker. Missing:\n{listed}\nKeep the spoken words out of visual_prompt."
+            )
+
         response = await ask_with_reask(
             self.client,
             messages,
@@ -173,6 +222,7 @@ class Director:
             max_reask_attempts=self.max_reask_attempts,
             build_reask=reask_prompt,
             on_exhausted=DirectorError,
+            check=dialogue_is_complete if script_lines else None,
         )
         return self._assemble(response, scene_id=scene_id, source_text=script_text)
 

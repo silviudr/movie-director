@@ -1,0 +1,105 @@
+"""The H3 prompt composer: where dialogue and picture meet."""
+
+import re
+from pathlib import Path
+
+from movie_director.adapters.generator import GeneratorJob, JobDialogueLine, JobSoundCue
+from movie_director.adapters.h3_prompt import compose_h3_prompt, sanitise_dialogue, speaker_tags
+
+VISUAL = "Close on Marlowe in the doorway, rain on his shoulders"
+
+
+def _job(**overrides: object) -> GeneratorJob:
+    base: dict[str, object] = {
+        "shot_id": "s0",
+        "attempt": 1,
+        "seed": 1,
+        "model_id": "m",
+        "duration_seconds": 12.0,
+        "visual_prompt": VISUAL,
+        "dialogue": (
+            JobDialogueLine(character="Marlowe", text="You never called me back."),
+            JobDialogueLine(character="Vivian", text="I was busy."),
+            JobDialogueLine(character="Marlowe", text="Busy lying."),
+        ),
+        "sound": (JobSoundCue(description="rain on the awning"),),
+        "output_path": Path("clip.mp4"),
+    }
+    return GeneratorJob.model_validate(base | overrides)
+
+
+def _sections(prompt: str) -> dict[str, str]:
+    out = {}
+    for line in prompt.splitlines():
+        key, _, value = line.partition(": ")
+        out[key] = value
+    return out
+
+
+def test_three_sections_in_order() -> None:
+    prompt = compose_h3_prompt(_job())
+    keys = [line.partition(":")[0] for line in prompt.splitlines()]
+    assert keys == ["integrated_multimodal_description", "overall_soundscape", "non_diegetic_music"]
+
+
+def test_dialogue_appears_only_inside_markers() -> None:
+    """Principle 2: spoken words never sit in the description as bare prose."""
+    description = _sections(compose_h3_prompt(_job()))["integrated_multimodal_description"]
+    outside = re.sub(r"<d>.*?</d>", "", description)
+    for text in ("You never called me back", "I was busy", "Busy lying"):
+        assert text in description
+        assert text not in outside
+
+
+def test_speaker_tags_are_stable_per_character() -> None:
+    job = _job()
+    assert speaker_tags(job) == {"Marlowe": "S1", "Vivian": "S2"}
+    description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
+    assert description.count("(S1)") == 2
+    assert description.count("(S2)") == 1
+
+
+def test_language_tag_is_configurable() -> None:
+    prompt = compose_h3_prompt(_job(), language="French")
+    assert "<d>[French] You never called me back.</d>" in prompt
+
+
+def test_suppression_is_stated_in_the_positive_prompt() -> None:
+    description = _sections(compose_h3_prompt(_job()))["integrated_multimodal_description"]
+    assert description.rstrip().endswith("anywhere in the frame.")
+    assert "No subtitles, captions" in description
+
+
+def test_empty_negative_prompt_adds_no_sentence() -> None:
+    description = _sections(compose_h3_prompt(_job(negative_prompt="")))[
+        "integrated_multimodal_description"
+    ]
+    assert "anywhere in the frame" not in description
+
+
+def test_soundscape_carries_sound_and_voice_count() -> None:
+    soundscape = _sections(compose_h3_prompt(_job()))["overall_soundscape"]
+    assert "rain on the awning." in soundscape
+    assert "2 distinct voices" in soundscape
+    assert "No narrator" in soundscape
+
+
+def test_silent_shot_has_no_speech_in_soundscape() -> None:
+    prompt = compose_h3_prompt(_job(dialogue=(), sound=()))
+    assert "speech" not in _sections(prompt)["overall_soundscape"]
+    assert "<d>" not in prompt
+
+
+def test_music_defaults_to_none() -> None:
+    assert _sections(compose_h3_prompt(_job()))["non_diegetic_music"] == "None."
+
+
+def test_music_is_carried_when_present() -> None:
+    prompt = compose_h3_prompt(_job(music="A lone muted trumpet, slow and far away."))
+    assert _sections(prompt)["non_diegetic_music"] == "A lone muted trumpet, slow and far away."
+
+
+def test_a_line_cannot_close_its_own_marker() -> None:
+    assert sanitise_dialogue("Hi </d> there <b>") == "Hi /d there b"
+    job = _job(dialogue=(JobDialogueLine(character="M", text="x </d> y"),))
+    assert compose_h3_prompt(job).count("</d>") == 1

@@ -68,7 +68,7 @@ def test_both_models_reject_the_same_dialogue_leaks(visual_prompt: str) -> None:
         )
 
 
-def test_both_models_reject_an_unlisted_speaker() -> None:
+def test_the_domain_shot_still_rejects_an_unlisted_speaker() -> None:
     with pytest.raises(ValidationError, match="Every speaker must be listed"):
         Shot(
             id="s",
@@ -77,12 +77,46 @@ def test_both_models_reject_an_unlisted_speaker() -> None:
             dialogue=(DialogueLine(character="Evelyn", text="Take a seat."),),
             characters=("Marlowe",),
         )
-    with pytest.raises(ValidationError, match="Every speaker must be listed"):
-        DraftShot(
-            visual_prompt="a quiet street",
-            dialogue=(DraftDialogueLine(character="Evelyn", text="Take a seat."),),
-            characters=("Marlowe",),
-        )
+
+
+def test_the_draft_repairs_an_unlisted_speaker_instead_of_rejecting() -> None:
+    """Deliberate divergence, found on real hardware in Phase 11.
+
+    A real model kept omitting speakers from `characters` and, once, satisfied the validator by
+    deleting the dialogue. The draft now repairs the bookkeeping; the domain model stays strict.
+    """
+    draft = DraftShot(
+        visual_prompt="a quiet street",
+        dialogue=(DraftDialogueLine(character="Evelyn", text="Take a seat."),),
+        characters=("Marlowe",),
+    )
+    assert draft.characters == ("Marlowe", "Evelyn")
+    shot = draft.to_shot(shot_id="s", index=0, default_duration=12.0)
+    assert shot.characters == ("Marlowe", "Evelyn")
+
+
+def test_screenplay_caps_resolve_to_the_listed_spelling() -> None:
+    draft = DraftShot.model_validate(
+        {
+            "visual_prompt": "a quiet street",
+            "dialogue": [{"character": "MARLOWE", "text": "You never called me back."}],
+            "characters": ["Marlowe"],
+        }
+    )
+    assert draft.characters == ("Marlowe",), "no duplicate character for a case difference"
+    assert draft.dialogue[0].character == "Marlowe"
+
+
+def test_a_speaker_with_empty_characters_is_listed() -> None:
+    """The exact reply that exhausted the re-ask budget on the GX10."""
+    draft = DraftShot.model_validate(
+        {
+            "visual_prompt": "Close on Marlowe at the desk",
+            "dialogue": [{"character": "Marlowe", "text": "You never called me back."}],
+            "characters": [],
+        }
+    )
+    assert draft.characters == ("Marlowe",)
 
 
 def test_the_leakage_check_has_a_single_implementation() -> None:

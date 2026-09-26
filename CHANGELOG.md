@@ -1,7 +1,14 @@
 # Changelog
 
+## 2026-09-26
+
+- Bring the pipeline up on an NVIDIA GB10: NVFP4 Qwen3.6 on vLLM for all language roles, MiniMax-H3 NVFP4 through ComfyUI for video with synchronised speech
+- Compose H3's sectioned prompt with inline dialogue markers, and ship the ComfyUI client in the repo (ADR-002)
+- Repair speaker bookkeeping instead of rejecting it, and check the Director's breakdown against the script's own dialogue
+
 ## 2026-09-20
 
+- docs: update CHANGELOG for Phase 10
 - Add post-production: two-pass loudness normalisation per clip, then stream-copy concatenation with a re-encode fallback
 - Add the composition root and a `movie-director` CLI with `run`, `inspect` and `preflight`
 - Add `--resume`, reusing takes already accepted on disk without introducing any state file
@@ -52,6 +59,7 @@
 4df30aad3f99a83aa201f495a1da75fbaf07857b
 5ac2a3630a5b2aac73c4a8d1127fa8b01bb673ed
 6231537fd19d48d56f68612441d987eee28c44a0
+64f30547b3a2be18b36a615033ba1c0c2e476cea
 6d164c3ecc687cabef4d6670d1712c64c55c540d
 6ef3424e7ce6252f5cfeb7705a6e0a28800c8c3a
 709a655299cc0c240febc2b324265841c33ac565
@@ -63,6 +71,7 @@ abfc8d96ad10ba118bd472b3b3889a800994fd45
 b2cb579956fa87d3ae36bb46dd4070d2eb31d1fc
 be391c3b4dd808e2ddc704c11a7f07569c8068e4
 bf1a9809c91faa710304251de1c727cf126a544c
+c1da8538652455adac0d91e0712d30eb150ace5f
 cab6df80b178bbb31d6865c1f924bbfdf627786e
 d08cd2e15566f8e6a9f6c12814c6f70d4bacfa5f
 f9594810e91e7200ce8dc311477f7ee12160007b

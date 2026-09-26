@@ -33,14 +33,26 @@
 
 | Stage | Model | Runtime | Interface |
 |---|---|---|---|
-| Director | Qwen 2.5 72B Instruct (4-bit) | vLLM | OpenAI-compatible HTTP |
-| Asset Manager | Qwen 2.5 7B / 14B Instruct | vLLM | OpenAI-compatible HTTP |
-| Generator | MiniMax H3 (~33B) | standalone PyTorch / Diffusers | subprocess |
-| Evaluator | Qwen 2.5-VL 32B / 72B | vLLM | OpenAI-compatible HTTP |
+| Director | `nvidia/Qwen3.6-35B-A3B-NVFP4` | vLLM 0.26 | OpenAI-compatible HTTP |
+| Asset Manager | `nvidia/Qwen3.6-35B-A3B-NVFP4` (same server) | vLLM 0.26 | OpenAI-compatible HTTP |
+| Evaluator | `nvidia/Qwen3.6-35B-A3B-NVFP4` (same server; has vision) | vLLM 0.26 | OpenAI-compatible HTTP |
+| Generator | MiniMax-H3 ref2va, pruned NVFP4 + turbo 4-step LoRA | ComfyUI | HTTP, via `scripts/h3_comfyui.py` |
+
+*Amended in Phase 11 (2026-09-26).* The constitution originally named the Qwen 2.5 family and a
+"standalone PyTorch / Diffusers" generator. Neither survived contact with the reference hardware:
+
+- The Qwen 2.5 models are not on the GX10; NVFP4 models quantised *for Blackwell* are, and they
+  are faster there. One ~22 GB model with vision serves all three language roles, which leaves
+  room for H3 (~32 GB resident) on the same box. The per-role config means splitting roles onto,
+  for example, `Nemotron-3-Super-120B-A12B-NVFP4` for the Director is a config change.
+- Every NVFP4 quantisation of H3 is ComfyUI single-file format; only the 498 GB fp16 repo loads
+  with `diffusers`. Choosing NVFP4 therefore means choosing ComfyUI. See ADR-002.
+- Model ids record the **quantisation**, not only the model family: per the H3 model card, the
+  same seed and prompt land somewhere else on a different quantisation (Principle 4).
 
 vLLM hosts autoregressive (V)LMs only. Diffusion / flow-matching video models have a different
-execution graph and memory model, so **H3 runs out-of-process** via a dedicated inference script
-invoked as a subprocess. This split is architectural, not incidental.
+execution graph and memory model, so **the generator runs out of process**. That split held; what
+changed is that the process is now a client of a long-running service rather than the model.
 
 ## Adapters
 
@@ -103,6 +115,28 @@ with no state enum (untestable transitions — this is the trap we're avoiding).
 
 **Revisit if.** Shot-level durable resume across restarts becomes a real requirement, or the graph
 grows genuine conditional branching beyond the single retry edge.
+
+---
+
+## ADR-002: The generator script ships in the repository, as a ComfyUI client
+
+**Status:** Accepted (2026-09-26, Phase 11)
+
+**Context.** Phase 1 declined to ship an inference script, on the belief that it would be model
+code the user installs alongside the weights. On real hardware the generator turned out to be a
+*service* (ComfyUI serving MiniMax-H3 NVFP4), and the script turned out to be a ~150-line HTTP
+client that every user of this model would need in identical form.
+
+**Decision.** Ship it. The logic lives in `movie_director.adapters.comfyui` (typed, tested against
+a fake ComfyUI); `scripts/h3_comfyui.py` is a three-line wrapper; the workflow template ships as
+package data. The Phase 8 subprocess contract is unchanged -- still a script handed a job file.
+
+**Consequence for Principle 2.** H3 takes dialogue *inline* in its description, marked
+`(S1): <d>[Language] ...</d>`. Composition therefore happens in `adapters/h3_prompt.py` -- still at
+the adapter boundary, as the principle always required. The separation upstream is what makes the
+markers possible at all: only text known to be dialogue can be wrapped in `<d>`.
+
+**Revisit if.** A second generator family arrives (see the generator-pluggability backlog note).
 
 ---
 

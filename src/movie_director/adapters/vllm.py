@@ -176,9 +176,11 @@ class VllmClient:
         return content
 
     def _payload(self, messages: Sequence[Message], **options: object) -> dict[str, Any]:
+        # Precedence: per-call options beat configured role options beat the defaults here.
         return {
             "model": self.settings.model_id,
             "messages": [m.to_payload() for m in messages],
+            **self.settings.request_options,
             **options,
         }
 

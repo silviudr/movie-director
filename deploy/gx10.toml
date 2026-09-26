@@ -1,0 +1,39 @@
+# Reference configuration for the GX10 (NVIDIA GB10, 121 GB unified memory). Phase 11.
+# One vLLM server serves all three roles; ComfyUI serves MiniMax-H3 NVFP4 for generation.
+
+[vllm.director]
+base_url = "http://127.0.0.1:8000/v1"
+model_id = "qwen3.6-35b-a3b-nvfp4"
+timeout_seconds = 300
+request_options = { chat_template_kwargs = { enable_thinking = false } }
+
+[vllm.asset_manager]
+base_url = "http://127.0.0.1:8000/v1"
+model_id = "qwen3.6-35b-a3b-nvfp4"
+request_options = { chat_template_kwargs = { enable_thinking = false } }
+
+[vllm.evaluator]
+base_url = "http://127.0.0.1:8000/v1"
+model_id = "qwen3.6-35b-a3b-nvfp4"
+timeout_seconds = 300
+request_options = { chat_template_kwargs = { enable_thinking = false } }
+
+[generator]
+script_path = "/home/silviu/movie-director/scripts/h3_comfyui.py"
+python_executable = "/home/silviu/movie-director/.venv/bin/python"
+# Quantisation is part of the identity: per the model card, the same seed and prompt land
+# somewhere else on a different quantisation (Principle 4).
+model_id = "MiniMax-H3-ref2va-pruned-NVFP4+turbo4"
+timeout_seconds = 1800
+
+[paths]
+asset_root = "/home/silviu/md-assets"
+output_root = "/home/silviu/md-output"
+ffmpeg = "ffmpeg"
+ffprobe = "ffprobe"
+
+[pipeline]
+shot_duration_seconds = 6.0
+max_attempts = 2
+max_concurrent_shots = 1
+evaluation_threshold = 0.6

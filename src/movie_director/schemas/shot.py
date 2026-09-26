@@ -108,6 +108,8 @@ class Shot(BaseModel):
     dialogue: tuple[DialogueLine, ...] = ()
     sound: tuple[SoundCue, ...] = ()
     characters: tuple[str, ...] = ()
+    music: str = ""
+    """Non-diegetic score. Empty means none. Kept apart from `sound`, which is diegetic."""
     duration_seconds: Annotated[
         float, Field(ge=MIN_SHOT_DURATION_SECONDS, le=MAX_SHOT_DURATION_SECONDS)
     ] = DEFAULT_SHOT_DURATION_SECONDS
@@ -116,6 +118,12 @@ class Shot(BaseModel):
     @classmethod
     def _visual_prompt_is_caption_safe(cls, value: str) -> str:
         return assert_caption_safe(value, field="visual_prompt")
+
+    @field_validator("music")
+    @classmethod
+    def _music_is_caption_safe(cls, value: str) -> str:
+        # Music reaches the same generator prompt, so it may not direct on-screen text either.
+        return assert_caption_safe(value, field="music") if value else value
 
     @model_validator(mode="after")
     def _dialogue_does_not_leak_into_visual_prompt(self) -> Self:

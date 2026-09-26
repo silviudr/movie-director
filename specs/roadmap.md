@@ -130,15 +130,15 @@ any weights are loaded (Principle 3). Phase 11 is the first time real hardware i
 
 ---
 
-## Phase 11: Hardware Bring-Up
+## Phase 11: Hardware Bring-Up (Complete)
 
 **Goal:** First real run on the GX10. The first phase that needs a GPU.
 
-- [ ] vLLM serving configuration for Qwen 2.5 72B and Qwen 2.5-VL
-- [ ] Real H3 inference script wired to the subprocess harness
-- [ ] `@pytest.mark.gpu` integration tests
-- [ ] Record what actually differed from the mocks and fix the mocks to match
-- [ ] One complete noir shot rendered, evaluated, and normalised
+- [x] vLLM serving configuration for Qwen 2.5 72B and Qwen 2.5-VL
+- [x] Real H3 inference script wired to the subprocess harness
+- [x] `@pytest.mark.gpu` integration tests
+- [x] Record what actually differed from the mocks and fix the mocks to match
+- [x] One complete noir shot rendered, evaluated, and normalised
 
 ---
 

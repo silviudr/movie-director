@@ -199,3 +199,36 @@ def test_negative_re_ask_budget_is_rejected() -> None:
     handler, _ = _replaying("director_valid")
     with pytest.raises(ValueError, match="max_reask_attempts"):
         _director(handler, max_reask_attempts=-1)
+
+
+SCREENPLAY = "INT. LOBBY - NIGHT\n\nMarlowe steps in.\n\nMARLOWE\nYou never called me back.\n"
+
+
+@pytest.mark.asyncio
+async def test_a_breakdown_that_drops_script_dialogue_is_re_asked() -> None:
+    """Found on the GX10: ~1 reply in 7 was schema-valid but omitted the script's only line."""
+    handler, seen = _replaying("director_no_duration", "director_valid")
+    scene = await _director(handler).direct(SCREENPLAY, scene_id="s")
+
+    assert len(seen) == 2
+    corrective = str(_messages(seen[1])[-1]["content"])
+    assert "leaves out dialogue" in corrective
+    assert "You never called me back." in corrective
+    assert any(
+        line.text == "You never called me back." for sh in scene.shots for line in sh.dialogue
+    )
+
+
+@pytest.mark.asyncio
+async def test_persistently_dropped_dialogue_exhausts_the_re_ask_budget() -> None:
+    handler, seen = _replaying("director_no_duration")
+    with pytest.raises(DirectorError, match="leaves out dialogue"):
+        await _director(handler, max_reask_attempts=1).direct(SCREENPLAY, scene_id="s")
+    assert len(seen) == 2
+
+
+@pytest.mark.asyncio
+async def test_prose_scripts_are_not_checked_for_dialogue() -> None:
+    handler, seen = _replaying("director_no_duration")
+    await _director(handler).direct("Marlowe walks through the rain.", scene_id="s")
+    assert len(seen) == 1

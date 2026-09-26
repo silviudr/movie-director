@@ -7,10 +7,10 @@ The pipeline is the product. A Director model slices a script into fixed-length 
 Manager binds character references and voice clips to each one, a video model renders them, an
 Evaluator checks continuity and reseeds failures, and ffmpeg normalises and stitches the result.
 
-> **Status: Phase 10 of 12.** The pipeline runs end to end — script text in, assembled reel out —
-> but **entirely against mocked models**. No weights are loaded yet. Phase 11 is the first time
-> real inference runs; until then this is a fully-tested skeleton with stand-ins where the models
-> will go.
+> **Status: Phase 11 of 12.** The pipeline runs end to end on real hardware — an NVIDIA GB10
+> serving an NVFP4 language/vision model through vLLM and MiniMax-H3 NVFP4 through ComfyUI —
+> producing a reel with synchronised speech from script text. Output quality still needs
+> calibration; see the Phase 11 spec. The reference deployment is in `deploy/`.
 
 ## Requirements
 

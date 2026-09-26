@@ -1,0 +1,50 @@
+[
+  {
+    "case": "shot-000_20260926",
+    "characters": [],
+    "expected": "fail",
+    "key_criterion": "burned_in_text",
+    "why": "Empty lobby as scripted, but a lit EXIT-style sign glows top left.",
+    "visual_prompt": "Wide shot of the hotel lobby interior at night. Rain streaks heavily against tall glass windows, distorting the city lights outside. The room is dimly lit, save for a single green-shaded lamp on the front desk in the distance. No characters are visible yet."
+  },
+  {
+    "case": "shot-001_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "character_consistency",
+    "why": "A different man: younger, narrower face, green coat.",
+    "visual_prompt": "Medium shot from behind the glass doors. MARLOWE, wearing a soaked trench coat and fedora, pushes through the revolving door. Water drips from his hat brim and coat. He steps inside, shaking off the rain slightly, and pauses."
+  },
+  {
+    "case": "shot-002_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "visual_artifacts",
+    "why": "Right man, but a malformed gaping mouth in keyframe 2.",
+    "visual_prompt": "Close-up on MARLOWE'S face. He is tired, rain on his cheeks. He looks directly toward the desk. His expression is weary and resentful. His jaw tightens as if speaking."
+  },
+  {
+    "case": "shot-002_1635329513",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "pass",
+    "key_criterion": null,
+    "why": "Right man, clean frames.",
+    "visual_prompt": "Close-up on MARLOWE'S face. He is tired, rain on his cheeks. He looks directly toward the desk. His expression is weary and resentful. His jaw tightens as if speaking."
+  },
+  {
+    "case": "shot-003_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "visual_artifacts",
+    "why": "Background flags and walls smeared and melted; coat is a different colour.",
+    "visual_prompt": "Over-the-shoulder shot from behind Marlowe. He walks slowly across the polished lobby floor toward the front desk. He places his wet fedora down on the desk next to the glowing green lamp."
+  }
+]

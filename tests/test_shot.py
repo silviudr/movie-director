@@ -94,3 +94,8 @@ def test_duration_bounds_are_enforced(duration: float) -> None:
 def test_empty_visual_prompt_is_rejected() -> None:
     with pytest.raises(ValidationError):
         _shot(visual_prompt="")
+
+
+def test_style_is_caption_checked() -> None:
+    with pytest.raises(ValidationError, match="caption-safety invariant"):
+        _shot(style="noir, with subtitles along the bottom")

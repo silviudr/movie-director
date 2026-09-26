@@ -232,3 +232,65 @@ async def test_prose_scripts_are_not_checked_for_dialogue() -> None:
     handler, seen = _replaying("director_no_duration")
     await _director(handler).direct("Marlowe walks through the rain.", scene_id="s")
     assert len(seen) == 1
+
+
+def test_a_silent_character_named_in_the_picture_is_bound() -> None:
+    """Phase 11: `characters` held only speakers, so a shot showing Marlowe got no references."""
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(visual_prompt="MARLOWE pushes through the revolving door, soaked")
+    shot = draft.to_shot(shot_id="s", index=0, default_duration=6.0, cast=["MARLOWE"])
+    assert shot.characters == ("MARLOWE",)
+
+
+def test_possessives_and_case_still_match_the_cast() -> None:
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(visual_prompt="Close-up on Marlowe's face, rain on his cheeks")
+    assert draft.visible_characters(["MARLOWE"]) == ("MARLOWE",)
+
+
+def test_a_shot_that_names_nobody_binds_nobody() -> None:
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(visual_prompt="Wide on the empty lobby. No characters are visible yet.")
+    assert draft.visible_characters(["MARLOWE"]) == ()
+
+
+def test_a_name_inside_another_word_does_not_match() -> None:
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(visual_prompt="A marlowesque figure is painted on the far wall")
+    assert draft.visible_characters(["MARLOWE"]) == ()
+
+
+def test_an_already_listed_character_is_not_duplicated() -> None:
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(visual_prompt="MARLOWE at the desk", characters=("Marlowe",))
+    assert draft.visible_characters(["MARLOWE"]) == ("Marlowe",)
+
+
+@pytest.mark.asyncio
+async def test_the_scene_style_reaches_every_shot() -> None:
+    import json as _json
+
+    body = load_fixture("vllm/director_valid.json")
+    content = _json.loads(body["choices"][0]["message"]["content"])
+    content["style"] = "Black-and-white 1940s noir, full frame, no letterbox bars"
+    body["choices"][0]["message"]["content"] = _json.dumps(content)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    scene = await _director(handler).direct(SCRIPT, scene_id="s")
+    assert {shot.style for shot in scene.shots} == {
+        "Black-and-white 1940s noir, full frame, no letterbox bars"
+    }
+
+
+def test_style_precedes_shots_in_the_schema() -> None:
+    from movie_director.stages import DirectorResponse
+
+    properties = list(DirectorResponse.model_json_schema()["properties"])
+    assert properties.index("style") < properties.index("shots")

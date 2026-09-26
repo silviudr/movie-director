@@ -12,6 +12,8 @@ feedback the re-ask loop sends back.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -140,18 +142,45 @@ class DraftShot(BaseModel):
                 repaired.append(line)
         return {**data, "characters": characters, "dialogue": repaired}
 
+    def visible_characters(self, cast: Sequence[str]) -> tuple[str, ...]:
+        """`characters`, plus any cast member the visual prompt names.
+
+        Found in Phase 11: a real model filled `characters` only for speakers, so a shot showing
+        Marlowe silently had no references bound and the video model invented a different face.
+        The cast comes from the script, so the caller can derive this instead of trusting it.
+        """
+        listed = list(self.characters)
+        known = {name.casefold() for name in listed}
+        for name in cast:
+            folded = name.casefold()
+            if folded in known:
+                continue
+            if re.search(rf"\b{re.escape(folded)}\b", self.visual_prompt.casefold()):
+                listed.append(name)
+                known.add(folded)
+        return tuple(listed)
+
     def as_dialogue_lines(self) -> tuple[DialogueLine, ...]:
         return tuple(DialogueLine(character=d.character, text=d.text) for d in self.dialogue)
 
-    def to_shot(self, *, shot_id: str, index: int, default_duration: float) -> Shot:
+    def to_shot(
+        self,
+        *,
+        shot_id: str,
+        index: int,
+        default_duration: float,
+        style: str = "",
+        cast: Sequence[str] = (),
+    ) -> Shot:
         return Shot(
             id=shot_id,
             index=index,
             visual_prompt=self.visual_prompt,
             dialogue=self.as_dialogue_lines(),
             sound=tuple(SoundCue(description=s.description) for s in self.sound),
-            characters=self.characters,
+            characters=self.visible_characters(cast),
             music=self.music,
+            style=style,
             duration_seconds=self.duration_seconds
             if self.duration_seconds is not None
             else default_duration,
@@ -164,7 +193,15 @@ class DirectorResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     title: NonEmptyStr
+    style: str = ""
+    """Decided once, before any shot -- it precedes `shots` in the schema on purpose."""
+
     shots: Annotated[tuple[DraftShot, ...], Field(min_length=1)]
+
+    @field_validator("style")
+    @classmethod
+    def _style_is_caption_safe(cls, value: str) -> str:
+        return assert_caption_safe(value, field="style") if value else value
 
 
 class Director:
@@ -228,11 +265,14 @@ class Director:
 
     def _assemble(self, response: DirectorResponse, *, scene_id: str, source_text: str) -> Scene:
         """Attach the identity the model was deliberately not asked to invent."""
+        cast = list(dict.fromkeys(speaker for speaker, _ in extract_dialogue(source_text)))
         shots = tuple(
             draft.to_shot(
                 shot_id=f"{scene_id}-shot-{index:03d}",
                 index=index,
                 default_duration=self.target_duration_seconds,
+                style=response.style,
+                cast=cast,
             )
             for index, draft in enumerate(response.shots)
         )

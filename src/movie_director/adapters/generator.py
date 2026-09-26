@@ -82,6 +82,7 @@ class GeneratorJob(BaseModel):
     dialogue: tuple[JobDialogueLine, ...] = ()
     sound: tuple[JobSoundCue, ...] = ()
     music: str = ""
+    style: str = ""
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT
     reference_images: tuple[Path, ...] = ()
     output_path: Path
@@ -114,6 +115,7 @@ def build_job(
         ),
         sound=tuple(JobSoundCue(description=cue.description) for cue in ctx.shot.sound),
         music=ctx.shot.music,
+        style=ctx.shot.style,
         negative_prompt=negative_prompt if negative_prompt is not None else DEFAULT_NEGATIVE_PROMPT,
         reference_images=images,
         output_path=output_path,

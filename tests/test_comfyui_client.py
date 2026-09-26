@@ -213,3 +213,16 @@ def test_main_rejects_a_bad_job_file(tmp_path: Path) -> None:
     bad.write_text("{not json")
     assert main([str(bad)]) == EXIT_BAD_JOB
     assert main([]) == EXIT_BAD_JOB
+
+
+def test_ref_image_size_is_configurable(tmp_path: Path) -> None:
+    wf = build_workflow(
+        default_template(),
+        _job(tmp_path),
+        image_names=[],
+        audio_names=[],
+        width=864,
+        height=480,
+        ref_image_size="max",
+    )
+    assert wf["6"]["inputs"]["ref_image_size"] == "max"

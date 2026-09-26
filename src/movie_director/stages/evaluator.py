@@ -69,6 +69,12 @@ class EvaluationResponse(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    observations: tuple[str, ...]
+    """Written before the scores, and ordered first in the schema on purpose: structured output
+    is generated in schema order, so the model must name what it sees before committing to
+    numbers. Found in Phase 11 calibration -- without it the model scored a shot with nobody in
+    it 1.0 for character consistency."""
+
     scores: tuple[ScoreEntry, ...]
     notes: str = ""
 
@@ -141,8 +147,9 @@ class EvaluatorStage:
                 role="user",
                 content=evaluator_user_prompt(
                     ctx.shot.visual_prompt,
-                    reference_count=len(references),
+                    reference_groups=_group_by_character(ctx),
                     keyframe_count=len(keyframes),
+                    characters=ctx.shot.characters,
                 ),
                 images=images,
             ),
@@ -165,7 +172,7 @@ class EvaluatorStage:
                 for entry in response.scores
             ),
             threshold=self.threshold,
-            notes=response.notes,
+            notes="\n".join(filter(None, [response.notes, *response.observations])),
         )
         await asyncio.to_thread(self.layout.write_evaluation, report, seed=ctx.seed)
         return ctx.with_artifacts(evaluation=report)
@@ -178,3 +185,16 @@ def _media_type(path: Path) -> str:
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
     }.get(path.suffix.lower(), "image/png")
+
+
+def _group_by_character(ctx: ShotContext) -> list[tuple[str, int]]:
+    """(character, how many reference images) in the order the images are sent."""
+    groups: list[tuple[str, int]] = []
+    for asset in ctx.assets:
+        if asset.kind is not AssetKind.REFERENCE_IMAGE:
+            continue
+        if groups and groups[-1][0] == asset.character:
+            groups[-1] = (asset.character, groups[-1][1] + 1)
+        else:
+            groups.append((asset.character, 1))
+    return groups

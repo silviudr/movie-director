@@ -103,3 +103,14 @@ def test_a_line_cannot_close_its_own_marker() -> None:
     assert sanitise_dialogue("Hi </d> there <b>") == "Hi /d there b"
     job = _job(dialogue=(JobDialogueLine(character="M", text="x </d> y"),))
     assert compose_h3_prompt(job).count("</d>") == 1
+
+
+def test_the_scene_style_leads_the_description() -> None:
+    prompt = compose_h3_prompt(_job(style="Black-and-white 1940s noir, full frame"))
+    description = _sections(prompt)["integrated_multimodal_description"]
+    assert description.startswith("[Shot 1] Black-and-white 1940s noir, full frame. Close on")
+
+
+def test_no_style_adds_nothing() -> None:
+    description = _sections(compose_h3_prompt(_job()))["integrated_multimodal_description"]
+    assert description.startswith(f"[Shot 1] {VISUAL}.")

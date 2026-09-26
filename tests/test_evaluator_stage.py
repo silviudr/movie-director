@@ -209,3 +209,41 @@ async def test_a_context_with_no_render_is_a_clear_error(tmp_path: Path) -> None
     shot = Shot(id="s0", index=0, visual_prompt=PROMPT)
     with pytest.raises(StageError, match="no render to judge"):
         await _stage(handler, layout).run(ShotContext(shot=shot))
+
+
+def test_the_user_prompt_names_who_must_appear_and_which_image_is_whose() -> None:
+    """Phase 11 calibration: unnamed references let the model score an empty shot 1.0."""
+    from movie_director.stages.prompts import evaluator_user_prompt
+
+    text = evaluator_user_prompt(
+        PROMPT,
+        reference_groups=[("Marlowe", 2), ("Vivian", 1)],
+        keyframe_count=3,
+        characters=("Marlowe", "Vivian"),
+    )
+    assert "Images 1-2: reference for Marlowe." in text
+    assert "Image 3: reference for Vivian." in text
+    assert "Images 4-6: keyframes" in text
+    assert "The shot must show: Marlowe, Vivian." in text
+
+
+def test_the_rubric_caps_an_absent_character_at_zero() -> None:
+    assert "does not appear in any keyframe scores 0.0" in EVALUATOR_SYSTEM_PROMPT
+    assert "When in doubt, score lower" in EVALUATOR_SYSTEM_PROMPT
+
+
+def test_observations_come_before_scores_in_the_schema() -> None:
+    """Structured output is generated in schema order: critique first, numbers second."""
+    from movie_director.stages import EvaluationResponse
+
+    properties = list(EvaluationResponse.model_json_schema()["properties"])
+    assert properties.index("observations") < properties.index("scores")
+
+
+@pytest.mark.asyncio
+async def test_observations_are_kept_in_the_report_notes(tmp_path: Path) -> None:
+    layout = _layout(tmp_path)
+    handler, _ = _replaying("eval_drift")
+    ctx = await _stage(handler, layout).run(_context(tmp_path, layout))
+    assert ctx.evaluation is not None
+    assert "jaw is noticeably narrower" in ctx.evaluation.notes

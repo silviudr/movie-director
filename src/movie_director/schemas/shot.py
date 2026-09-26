@@ -109,6 +109,8 @@ class Shot(BaseModel):
     sound: tuple[SoundCue, ...] = ()
     characters: tuple[str, ...] = ()
     music: str = ""
+    style: str = ""
+    """The scene-wide look (stock, colour, aspect, lighting), identical on every shot of a scene."""
     """Non-diegetic score. Empty means none. Kept apart from `sound`, which is diegetic."""
     duration_seconds: Annotated[
         float, Field(ge=MIN_SHOT_DURATION_SECONDS, le=MAX_SHOT_DURATION_SECONDS)
@@ -118,6 +120,11 @@ class Shot(BaseModel):
     @classmethod
     def _visual_prompt_is_caption_safe(cls, value: str) -> str:
         return assert_caption_safe(value, field="visual_prompt")
+
+    @field_validator("style")
+    @classmethod
+    def _style_is_caption_safe(cls, value: str) -> str:
+        return assert_caption_safe(value, field="style") if value else value
 
     @field_validator("music")
     @classmethod

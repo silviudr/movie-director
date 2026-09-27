@@ -5,7 +5,6 @@
 - Fix identity drift by binding references for every character a shot shows, not only speakers
 - Keep one visual style across a scene, decided by the Director before any shot
 - Calibrate the evaluator against real takes: severity scale, median of three judgements, best take kept when all are rejected, visible text a hard gate
-- docs: update CHANGELOG for Phase 11
 - Bring the pipeline up on an NVIDIA GB10: NVFP4 Qwen3.6 on vLLM for all language roles, MiniMax-H3 NVFP4 through ComfyUI for video with synchronised speech
 - Compose H3's sectioned prompt with inline dialogue markers, and ship the ComfyUI client in the repo (ADR-002)
 - Repair speaker bookkeeping instead of rejecting it, and check the Director's breakdown against the script's own dialogue

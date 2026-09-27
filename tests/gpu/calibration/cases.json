@@ -66,5 +66,15 @@
     "key_criterion": "visual_artifacts",
     "why": "Hand fused into the desk and a warped lamp shade in keyframes 2-3: genuine structural breakage.",
     "visual_prompt": "Over-the-shoulder shot from behind Marlowe. He walks towards the empty front desk. The camera follows him slowly. He reaches the desk, his wet hand resting on the wood next to the single green-shaded lamp. He places his hat beside it. The shot ends focused on the hat and the warm lamp light in the dim room."
+  },
+  {
+    "case": "r3-shot-002_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "character_consistency",
+    "why": "An unscripted second man stands at the desk. The evaluator scored character consistency 1.0 because nothing asks it to penalise extra people; best-of-N then put it in the film.",
+    "visual_prompt": "Over-the-shoulder shot from behind Marlowe. In the background, an empty front desk is visible. On the desk, a single green-shaded lamp emits a warm, yellowish glow, illuminating the dust motes in the air. The rest of the lobby is in shadow."
   }
 ]

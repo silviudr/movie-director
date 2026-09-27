@@ -138,11 +138,16 @@ async def test_resume_without_prior_artifacts_behaves_like_a_fresh_run(
 
 @pytest.mark.asyncio
 async def test_resume_adds_no_state_file(asset_tree: Path, tmp_path: Path) -> None:
-    """ADR-001: the artefacts are the state. Nothing new is written to track progress."""
+    """ADR-001: the artefacts are the state. `run.json` is a record of decisions, not state --
+    resume never reads it, which is proven by deleting it and resuming anyway."""
     summary = await _run(asset_tree, tmp_path, run_id="run-state")
     layout = RunLayout(output_root=tmp_path / "out", run_id=summary.run_id)
     top_level = {p.name for p in layout.run_dir.iterdir()}
-    assert top_level <= {"shots", "normalised", "reel.mp4", "concat.txt"}
+    assert top_level <= {"shots", "normalised", "reel.mp4", "concat.txt", "run.json"}
+
+    (layout.run_dir / "run.json").unlink()
+    resumed = await _run(asset_tree, tmp_path, run_id="run-state", resume=True)
+    assert len(resumed.resumed) == len(summary.accepted)
 
 
 @pytest.mark.asyncio
@@ -166,3 +171,21 @@ async def test_find_accepted_take_ignores_rejected_ones(asset_tree: Path, tmp_pa
     layout = RunLayout(output_root=tmp_path / "out", run_id=summary.run_id)
     for shot_id in summary.failed:
         assert find_accepted_take(layout, shot_id) is None
+
+
+@pytest.mark.asyncio
+async def test_every_run_records_its_per_shot_decisions(asset_tree: Path, tmp_path: Path) -> None:
+    import json
+
+    summary = await _run(
+        asset_tree, tmp_path, verdicts=("eval_drift", "eval_pass"), run_id="run-dec"
+    )
+    layout = RunLayout(output_root=tmp_path / "out", run_id=summary.run_id)
+    record = json.loads((layout.run_dir / "run.json").read_text())
+    assert set(record["shots"]) == set(summary.accepted) | set(summary.failed)
+    assert all(
+        d["outcome"] in {"accepted", "best_of_n", "failed"} for d in record["shots"].values()
+    )
+    from movie_director.composition import summarise_run
+
+    assert any("decisions:" in line for line in summarise_run(layout))

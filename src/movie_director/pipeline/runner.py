@@ -20,7 +20,7 @@ from movie_director.pipeline.errors import (
 from movie_director.pipeline.retry import RetryPolicy
 from movie_director.pipeline.stage import Stage
 from movie_director.pipeline.state import StageState, is_legal_transition
-from movie_director.schemas import Shot
+from movie_director.schemas import EvaluationCriterion, Shot
 
 __all__ = ["Pipeline", "RunReport"]
 
@@ -96,6 +96,7 @@ class Pipeline:
         ctx = ShotContext(shot=shot, seed=self.retry_policy.seed_for(base_seed, 1))
         index = 0
         detail = ""
+        best: ShotContext | None = None
 
         while index < len(self.stages):
             stage = self.stages[index]
@@ -113,7 +114,29 @@ class Pipeline:
                 return ctx.transition_to(StageState.FAILED, stage=stage.name, detail=str(error))
 
             if ctx.needs_retry:
+                # Only takes that passed the hard criteria on their own are candidates at all.
+                if _passes_hard(ctx, self.retry_policy.hard_criteria):
+                    best = _better_take(best, ctx)
                 if not self.retry_policy.should_retry(ctx.attempt):
+                    floor = self.retry_policy.accept_best_floor
+                    if floor is not None and best is not None and _lowest(best) >= floor:
+                        chosen = ctx.model_copy(
+                            update={
+                                "attempt": best.attempt,
+                                "seed": best.seed,
+                                "take": best.take,
+                                "render": best.render,
+                                "evaluation": best.evaluation,
+                            }
+                        )
+                        return chosen.transition_to(
+                            StageState.ACCEPTED,
+                            stage=stage.name,
+                            detail=(
+                                f"accepted best of {ctx.attempt}: attempt {best.attempt}, "
+                                f"lowest score {_lowest(best):.2f} (floor {floor:.2f})"
+                            ),
+                        )
                     exhausted = RetryExhaustedError(shot.id, ctx.attempt)
                     return ctx.transition_to(
                         StageState.FAILED, stage=stage.name, detail=str(exhausted)
@@ -155,3 +178,33 @@ class Pipeline:
             accepted=tuple(c for c in results if c.state is StageState.ACCEPTED),
             failed=tuple(c for c in results if c.state is StageState.FAILED),
         )
+
+
+def _lowest(ctx: ShotContext) -> float:
+    """A take is only as good as its worst criterion."""
+    if ctx.evaluation is None or not ctx.evaluation.scores:
+        return 0.0
+    return min(score.score for score in ctx.evaluation.scores)
+
+
+def _better_take(best: ShotContext | None, candidate: ShotContext) -> ShotContext:
+    """Rank rejected takes by their worst score, then their mean; earlier attempts win ties."""
+    if best is None:
+        return candidate
+
+    def rank(ctx: ShotContext) -> tuple[float, float]:
+        scores = [s.score for s in ctx.evaluation.scores] if ctx.evaluation else [0.0]
+        return (_lowest(ctx), sum(scores) / len(scores))
+
+    return candidate if rank(candidate) > rank(best) else best
+
+
+def _passes_hard(ctx: ShotContext, hard: frozenset[EvaluationCriterion]) -> bool:
+    """Whether the take passed every hard criterion on its own merits."""
+    if ctx.evaluation is None:
+        return False
+    return all(
+        score.score >= ctx.evaluation.threshold
+        for score in ctx.evaluation.scores
+        if score.criterion in hard
+    )

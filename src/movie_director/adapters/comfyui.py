@@ -83,6 +83,7 @@ def build_workflow(
     width: int,
     height: int,
     language: str = "English",
+    ref_image_size: str = "match",
 ) -> dict[str, Any]:
     """Fill the template for one job. Pure: no I/O, so it is unit-tested directly."""
     wf = copy.deepcopy(template)
@@ -90,6 +91,9 @@ def build_workflow(
     node["prompt"] = compose_h3_prompt(job, language=language)
     node["width"], node["height"] = width, height
     node["length"] = frames_for(job.duration_seconds)
+    # "match" is fast; "max" feeds references at a 2048px short edge for identity fidelity,
+    # at several times the cost. See the Phase 11 calibration notes.
+    node["ref_image_size"] = ref_image_size
     wf[NOISE_NODE]["inputs"]["noise_seed"] = job.seed
     wf[SAVE_NODE]["inputs"]["filename_prefix"] = f"movie-director/{job.shot_id}-{job.seed}"
 
@@ -123,6 +127,7 @@ def render(
     template: dict[str, Any] | None = None,
     width: int = 864,
     height: int = 480,
+    ref_image_size: str = "match",
     timeout_seconds: float = 1800.0,
     poll_seconds: float = 2.0,
     sleep: Callable[[float], None] = time.sleep,
@@ -147,6 +152,7 @@ def render(
         audio_names=voices,
         width=width,
         height=height,
+        ref_image_size=ref_image_size,
     )
     response = client.post("/prompt", json={"prompt": workflow, "client_id": "movie-director"})
     body = response.json()
@@ -205,9 +211,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     base_url = os.environ.get("MOVIE_DIRECTOR_COMFYUI_URL", "http://127.0.0.1:8188")
     width = int(os.environ.get("MOVIE_DIRECTOR_H3_WIDTH", "864"))
     height = int(os.environ.get("MOVIE_DIRECTOR_H3_HEIGHT", "480"))
+    ref_size = os.environ.get("MOVIE_DIRECTOR_H3_REF_SIZE", "match")
     try:
         with httpx.Client(base_url=base_url, timeout=120.0) as client:
-            path = render(job, client=client, width=width, height=height)
+            path = render(job, client=client, width=width, height=height, ref_image_size=ref_size)
     except ComfyUIError as exc:
         print(str(exc), file=sys.stderr)
         return exc.exit_code

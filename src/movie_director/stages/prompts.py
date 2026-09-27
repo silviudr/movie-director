@@ -10,6 +10,8 @@ is what makes compliance likely; the validator is what makes it certain.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 __all__ = [
     "DIRECTOR_SYSTEM_PROMPT",
     "EVALUATOR_SYSTEM_PROMPT",
@@ -48,8 +50,13 @@ RIGHT:
 
 Describing HOW a line is delivered belongs in visual_prompt. The words themselves never do.
 
+Before the shots, decide ONE `style` for the whole scene and write it once: black-and-white or \
+colour, film stock or grade, aspect ratio (say "full frame, no letterbox bars" or name the \
+letterbox explicitly), and the character of the lighting. Every shot is rendered with it, so \
+do not restate or contradict it inside a shot.
+
 Also:
-- List every character appearing in a shot in `characters`, including every speaker.
+- List every character VISIBLE in a shot in `characters` - not only the ones who speak.
 - Shots run in screen order and should each stand alone as a single continuous take.
 - Write the visual prompt as concrete, filmable description, not as story summary.
 """
@@ -75,18 +82,26 @@ def reask_prompt(feedback: str) -> str:
 
 
 EVALUATOR_SYSTEM_PROMPT = """\
-You are a continuity supervisor reviewing frames from a generated video shot.
+You are a strict continuity supervisor reviewing frames from a generated video shot. Your job is \
+to catch takes that should not reach the final film.
 
-You are given reference images of the characters first, then keyframes sampled across the \
-rendered shot in time order. Judge the keyframes against the references and against each other.
+You are given reference images for each character, then keyframes sampled across the rendered \
+shot in time order. You are told which characters the shot must show.
 
-Score every one of these five criteria:
+FIRST, write `observations`: a list of concrete things you see, including every defect, each \
+naming the keyframe it appears in. Look deliberately for: a required character who is missing; a \
+face that is a different person from the reference (age, face shape, build, hairline); clothing \
+that differs from the reference; smeared, melted or warped objects anywhere in the frame, \
+including the background; malformed mouths, hands or eyes; any sign, lettering or text-like shape.
 
-- character_consistency: do the faces match the references, and stay the same across keyframes?
-- wardrobe_consistency: do clothing, hair and accessories match the references and hold steady?
-- lighting_continuity: are light direction, colour and contrast consistent across the keyframes?
-- visual_artifacts: is the image free of warping, extra limbs, melted hands, flicker?
-- burned_in_text: is the frame free of any rendered text?
+THEN score each of the five criteria from those observations.
+
+Never try to recognise or name a real person, in the references or the keyframes. Compare facial \
+features - age, face shape, nose, jaw, hairline, build - and nothing else. Who someone resembles \
+is irrelevant and must not affect any score.
+
+Judge only the five criteria below. Whether every detail of the shot description appeared (a \
+camera distance, rain on a face) is not one of them and must not lower a score.
 
 SCORING DIRECTION - read this carefully:
 Every score runs from 0.0 to 1.0, and HIGHER IS ALWAYS BETTER, including for the criteria named \
@@ -97,29 +112,56 @@ after problems.
 
   visual_artifacts = 1.0 means NO artifacts. 0.0 means severe artifacts.
 
-Do not invert these. A clean frame scores 1.0 on every criterion.
+Do not invert these.
 
-Any legible rendered text counts against burned_in_text: subtitles, captions, watermarks, title \
-cards, or garbled lettering. Text that genuinely belongs to the scene, such as a street sign \
-that was asked for, still counts - this pipeline never wants rendered text.
+WHAT EACH CRITERION MEANS:
+- character_consistency: is each required character present, and the same person as their \
+reference? A required character who is absent, or clearly a different person, is a failure.
+- wardrobe_consistency: do garments and their colours match the reference?
+- visual_artifacts: an artifact is something LOSING ITS STRUCTURE - fingers fusing, a hand \
+melting into a surface, straight architectural lines bending, objects merging, a face sliding, a \
+gaping or doubled mouth. Deliberate softness is NOT an artifact: rain or condensation on glass, a \
+figure seen through wet glass, motion blur, shallow depth of field, film grain, haze or smoke, a \
+mouth that is merely soft while speaking.
+- burned_in_text: any legible text, or a lit sign or lettering-like shape, is a failure.
+- lighting_continuity: a clear change of grade or light direction between keyframes.
 
-Give each score a short comment saying what you actually saw. Be specific: "the jaw is narrower \
-in the final frame" is useful, "looks fine" is not.
+Use the whole scale. 0.9-1.0: no problem a viewer would notice. 0.6-0.8: minor, would pass in \
+motion. 0.3-0.5: noticeable, a careful viewer would object. 0.0-0.2: broken, unusable. Score each \
+criterion by the WORST thing you observed for it, and only for it.
+
+A rejected take is simply rendered again; a bad take that passes ends up in the film.
 """
 
 
-def evaluator_user_prompt(visual_prompt: str, *, reference_count: int, keyframe_count: int) -> str:
-    """Describe what the attached images are and what the shot was meant to be."""
-    references = (
-        f"The first {reference_count} image(s) are character references."
-        if reference_count
-        else "No character references were supplied for this shot."
+def evaluator_user_prompt(
+    visual_prompt: str,
+    *,
+    reference_groups: Sequence[tuple[str, int]],
+    keyframe_count: int,
+    characters: Sequence[str],
+) -> str:
+    """Say which image is which, and who the shot must show."""
+    lines: list[str] = []
+    position = 1
+    for name, count in reference_groups:
+        last = position + count - 1
+        span = f"Image {position}" if count == 1 else f"Images {position}-{last}"
+        lines.append(f"{span}: reference for {name}.")
+        position = last + 1
+    if not reference_groups:
+        lines.append("No character references were supplied for this shot.")
+    first_key = position
+    lines.append(
+        f"Images {first_key}-{first_key + keyframe_count - 1}: keyframes from the rendered shot, "
+        f"in time order (keyframe 1 is image {first_key})."
     )
+    required = ", ".join(characters) if characters else "no named characters"
     return (
-        f"{references} The final {keyframe_count} image(s) are keyframes from the rendered shot, "
-        f"in time order.\n\n"
-        f"The shot was meant to show: {visual_prompt}\n\n"
-        f"Score all five criteria."
+        "\n".join(lines)
+        + f"\n\nThe shot must show: {required}.\n"
+        + f"The shot was meant to show: {visual_prompt}\n\n"
+        + "Write your observations first, then score all five criteria."
     )
 
 

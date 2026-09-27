@@ -2,6 +2,10 @@
 
 ## 2026-09-26
 
+- Fix identity drift by binding references for every character a shot shows, not only speakers
+- Keep one visual style across a scene, decided by the Director before any shot
+- Calibrate the evaluator against real takes: severity scale, median of three judgements, best take kept when all are rejected, visible text a hard gate
+- docs: update CHANGELOG for Phase 11
 - Bring the pipeline up on an NVIDIA GB10: NVFP4 Qwen3.6 on vLLM for all language roles, MiniMax-H3 NVFP4 through ComfyUI for video with synchronised speech
 - Compose H3's sectioned prompt with inline dialogue markers, and ship the ComfyUI client in the repo (ADR-002)
 - Repair speaker bookkeeping instead of rejecting it, and check the Director's breakdown against the script's own dialogue
@@ -54,11 +58,15 @@
 0b229ef6a14e59557cf86402fff114ff107f2eaa
 13afebdfaaa6dee119df19784bb8c4461b208bd1
 2a425cda15c6216d14b0f677d5f27b5ce29f3f99
+3397b9b8d7fbedcd2c44d2988017efd446d1d0ae
 389b0baf95648297cad37d1418696d6ec2988936
 3e544aa85187e0f477180fcc5bf999a1cd67ad2e
+3ee08e108690634b0d11530d363b523b5d8139ed
 4df30aad3f99a83aa201f495a1da75fbaf07857b
 5ac2a3630a5b2aac73c4a8d1127fa8b01bb673ed
+5bd6f00a8f3fe12350a1317f000b22234f4ed900
 6231537fd19d48d56f68612441d987eee28c44a0
+64c89eb20773ce821929101f281a1f2ff9d476d3
 64f30547b3a2be18b36a615033ba1c0c2e476cea
 6d164c3ecc687cabef4d6670d1712c64c55c540d
 6ef3424e7ce6252f5cfeb7705a6e0a28800c8c3a

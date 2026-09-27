@@ -7,6 +7,8 @@ from typing import Annotated, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from movie_director.schemas.evaluation import EvaluationCriterion
+
 __all__ = ["RetryPolicy"]
 
 _SEED_MODULUS: Final[int] = 2**31
@@ -23,6 +25,19 @@ class RetryPolicy(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     max_attempts: Annotated[int, Field(ge=1)] = 3
+
+    accept_best_floor: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
+    hard_criteria: frozenset[EvaluationCriterion] = frozenset({EvaluationCriterion.BURNED_IN_TEXT})
+    """Criteria a take must pass on its own for best-of-N to rescue it. Visible text is the
+    default: it is Principle 2, and a rendered caption is never an acceptable compromise."""
+    """When set, a shot that is rejected on every attempt keeps its best take instead of failing --
+    provided every criterion of that take scored at least this floor.
+
+    Found in Phase 11: a calibrated evaluator is reliably conservative, so without this a usable
+    shot could be rejected on every attempt and dropped from the film, the worst outcome
+    available. An editor uses the best take; so does the pipeline. `None` keeps the original
+    behaviour, where exhaustion always fails.
+    """
 
     def should_retry(self, attempt: int) -> bool:
         """Whether a shot rejected on `attempt` gets another one."""

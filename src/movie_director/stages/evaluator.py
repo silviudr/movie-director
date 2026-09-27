@@ -69,6 +69,12 @@ class EvaluationResponse(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    observations: tuple[str, ...]
+    """Written before the scores, and ordered first in the schema on purpose: structured output
+    is generated in schema order, so the model must name what it sees before committing to
+    numbers. Found in Phase 11 calibration -- without it the model scored a shot with nobody in
+    it 1.0 for character consistency."""
+
     scores: tuple[ScoreEntry, ...]
     notes: str = ""
 
@@ -104,8 +110,13 @@ class EvaluatorStage:
         *,
         threshold: float = 0.7,
         max_reask_attempts: int = 1,
+        samples: int = 1,
     ) -> None:
+        if samples < 1:
+            msg = f"samples must be >= 1, got {samples}"
+            raise ValueError(msg)
         self.client = client
+        self.samples = samples
         self.extractor = extractor
         self.layout = layout
         self.threshold = threshold
@@ -141,32 +152,29 @@ class EvaluatorStage:
                 role="user",
                 content=evaluator_user_prompt(
                     ctx.shot.visual_prompt,
-                    reference_count=len(references),
+                    reference_groups=_group_by_character(ctx),
                     keyframe_count=len(keyframes),
+                    characters=ctx.shot.characters,
                 ),
                 images=images,
             ),
         ]
 
-        response = await ask_with_reask(
-            self.client,
-            messages,
-            EvaluationResponse,
-            max_reask_attempts=self.max_reask_attempts,
-            build_reask=evaluator_reask_prompt,
-            on_exhausted=EvaluatorError,
-        )
-
-        report = EvaluationReport(
-            shot_id=ctx.shot.id,
-            attempt=ctx.attempt,
-            scores=tuple(
-                CriterionScore(criterion=entry.criterion, score=entry.score, comment=entry.comment)
-                for entry in response.scores
-            ),
-            threshold=self.threshold,
-            notes=response.notes,
-        )
+        # Several independent judgements, median per criterion. Found in Phase 11: the same take
+        # scored 0.8, 0.2 and 1.0 on three runs, so a single reply is a coin toss; a median of three
+        # separated good takes from bad ones on the calibration set.
+        responses = [
+            await ask_with_reask(
+                self.client,
+                messages,
+                EvaluationResponse,
+                max_reask_attempts=self.max_reask_attempts,
+                build_reask=evaluator_reask_prompt,
+                on_exhausted=EvaluatorError,
+            )
+            for _ in range(self.samples)
+        ]
+        report = _median_report(responses, ctx=ctx, threshold=self.threshold)
         await asyncio.to_thread(self.layout.write_evaluation, report, seed=ctx.seed)
         return ctx.with_artifacts(evaluation=report)
 
@@ -178,3 +186,44 @@ def _media_type(path: Path) -> str:
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
     }.get(path.suffix.lower(), "image/png")
+
+
+def _group_by_character(ctx: ShotContext) -> list[tuple[str, int]]:
+    """(character, how many reference images) in the order the images are sent."""
+    groups: list[tuple[str, int]] = []
+    for asset in ctx.assets:
+        if asset.kind is not AssetKind.REFERENCE_IMAGE:
+            continue
+        if groups and groups[-1][0] == asset.character:
+            groups[-1] = (asset.character, groups[-1][1] + 1)
+        else:
+            groups.append((asset.character, 1))
+    return groups
+
+
+def _median_report(
+    responses: list[EvaluationResponse], *, ctx: ShotContext, threshold: float
+) -> EvaluationReport:
+    """Combine independent judgements: the median score per criterion, every observation kept."""
+    by_criterion: dict[EvaluationCriterion, list[ScoreEntry]] = {}
+    for response in responses:
+        for entry in response.scores:
+            by_criterion.setdefault(entry.criterion, []).append(entry)
+    scores = []
+    for criterion, entries in by_criterion.items():
+        ranked = sorted(entries, key=lambda e: e.score)
+        middle = ranked[len(ranked) // 2]
+        scores.append(
+            CriterionScore(criterion=criterion, score=middle.score, comment=middle.comment)
+        )
+    notes: list[str] = []
+    for index, response in enumerate(responses, start=1):
+        prefix = f"[judgement {index}] " if len(responses) > 1 else ""
+        notes.extend(f"{prefix}{line}" for line in (response.notes, *response.observations) if line)
+    return EvaluationReport(
+        shot_id=ctx.shot.id,
+        attempt=ctx.attempt,
+        scores=tuple(scores),
+        threshold=threshold,
+        notes="\n".join(notes),
+    )

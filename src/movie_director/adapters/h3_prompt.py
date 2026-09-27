@@ -44,7 +44,10 @@ def _suppression_sentence(negative_prompt: str) -> str:
 def compose_h3_prompt(job: GeneratorJob, *, language: str = "English", shot_number: int = 1) -> str:
     """Render a job as H3's three-section prompt."""
     tags = speaker_tags(job)
-    description = [f"[Shot {shot_number}] {job.visual_prompt.strip().rstrip('.')}."]
+    # The scene-wide style leads every shot, so consecutive shots share a look (Phase 11 found
+    # letterboxing and colour grade drifting between shots when nothing carried it).
+    lead = f"{job.style.strip().rstrip('.')}. " if job.style.strip() else ""
+    description = [f"[Shot {shot_number}] {lead}{job.visual_prompt.strip().rstrip('.')}."]
     for line in job.dialogue:
         text = sanitise_dialogue(line.text)
         description.append(

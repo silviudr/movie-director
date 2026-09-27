@@ -29,6 +29,11 @@ async def test_script_to_reel_on_real_hardware(gpu_settings: Settings, sample_sc
     summary = await run_script(gpu_settings, sample_script, run_id=run_id, base_seed=20260926)
 
     assert summary.reel_path is not None, f"no reel; failed shots: {summary.failed}"
+    # A reel existing is not enough: in one calibration run it held a single shot of three.
+    kept = len(summary.accepted) + len(summary.resumed)
+    assert kept * 3 >= summary.total_shots * 2, (
+        f"only {kept}/{summary.total_shots} shots reached the reel; failed: {summary.failed}"
+    )
     assert summary.reel_path.is_file()
     assert {"video", "audio"} <= _streams(str(summary.reel_path))
 

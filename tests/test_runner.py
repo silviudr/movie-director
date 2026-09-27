@@ -224,3 +224,110 @@ def test_construction_rejects_an_illegal_stage_order() -> None:
 def test_construction_rejects_zero_concurrency() -> None:
     with pytest.raises(PipelineError, match="max_concurrent_shots"):
         Pipeline(_stages(), max_concurrent_shots=0)
+
+
+class ScoredEvaluatingStage(RecordingStage):
+    """Rejects every attempt, with a chosen lowest score per attempt."""
+
+    def __init__(
+        self, lowest_by_attempt: dict[int, float], text_by_attempt: dict[int, float] | None = None
+    ) -> None:
+        super().__init__("evaluator", StageState.EVALUATING)
+        self.lowest_by_attempt = lowest_by_attempt
+        self.text_by_attempt = text_by_attempt or {}
+
+    async def run(self, ctx: ShotContext) -> ShotContext:
+        from movie_director.schemas import CriterionScore, EvaluationCriterion, EvaluationReport
+
+        ctx = await super().run(ctx)
+        low = self.lowest_by_attempt[ctx.attempt]
+        text = self.text_by_attempt.get(ctx.attempt, 1.0)
+        report = EvaluationReport(
+            shot_id=ctx.shot.id,
+            attempt=ctx.attempt,
+            threshold=0.7,
+            scores=(
+                CriterionScore(criterion=EvaluationCriterion.VISUAL_ARTIFACTS, score=low),
+                CriterionScore(criterion=EvaluationCriterion.BURNED_IN_TEXT, score=text),
+            ),
+        )
+        return ctx.with_artifacts(evaluation=report)
+
+
+def _best_of_pipeline(lows: dict[int, float], floor: float | None) -> Pipeline:
+    return Pipeline(
+        (
+            AssetBindingStage("assets", StageState.BINDING_ASSETS),
+            GeneratingStage("generator", StageState.GENERATING, exclusive=True, retry_entry=True),
+            ScoredEvaluatingStage(lows),
+        ),
+        retry_policy=RetryPolicy(max_attempts=3, accept_best_floor=floor),
+    )
+
+
+@pytest.mark.asyncio
+async def test_exhaustion_keeps_the_best_take_when_it_clears_the_floor() -> None:
+    ctx = await _best_of_pipeline({1: 0.4, 2: 0.6, 3: 0.5}, floor=0.3).run_shot(
+        _shot(), base_seed=7
+    )
+    assert ctx.state is StageState.ACCEPTED
+    assert ctx.attempt == 2, "the best take was the second one"
+    assert ctx.take is not None
+    assert ctx.take.attempt == 2
+    assert ctx.seed == ctx.take.seed
+    assert "accepted best of 3: attempt 2" in ctx.history[-1].detail
+
+
+@pytest.mark.asyncio
+async def test_exhaustion_still_fails_when_every_take_is_below_the_floor() -> None:
+    ctx = await _best_of_pipeline({1: 0.1, 2: 0.2, 3: 0.15}, floor=0.3).run_shot(_shot())
+    assert ctx.state is StageState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_without_a_floor_exhaustion_fails_as_before() -> None:
+    ctx = await _best_of_pipeline({1: 0.6, 2: 0.6, 3: 0.6}, floor=None).run_shot(_shot())
+    assert ctx.state is StageState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_a_take_that_passes_outright_is_never_second_guessed() -> None:
+    ctx = await Pipeline(
+        _stages(reject_attempts=1), retry_policy=RetryPolicy(max_attempts=3, accept_best_floor=0.3)
+    ).run_shot(_shot())
+    assert ctx.state is StageState.ACCEPTED
+    assert "accepted best" not in ctx.history[-1].detail
+
+
+@pytest.mark.asyncio
+async def test_a_take_with_visible_text_is_never_rescued() -> None:
+    """Principle 2 is a hard gate: best-of-N never keeps a take that rendered text, even when that
+    take outranks every other one -- it picks the best take among those that passed the gate."""
+    pipeline = Pipeline(
+        (
+            AssetBindingStage("assets", StageState.BINDING_ASSETS),
+            GeneratingStage("generator", StageState.GENERATING, exclusive=True, retry_entry=True),
+            # Attempt 1 ranks highest (lowest score 0.45) but failed the text gate.
+            ScoredEvaluatingStage({1: 0.9, 2: 0.38, 3: 0.38}, text_by_attempt={1: 0.45}),
+        ),
+        retry_policy=RetryPolicy(max_attempts=3, accept_best_floor=0.35),
+    )
+    ctx = await pipeline.run_shot(_shot(), base_seed=7)
+    assert ctx.state is StageState.ACCEPTED
+    assert ctx.take is not None
+    assert ctx.take.attempt == 2, "the best take that passed the text gate; ties go to the earlier"
+
+
+@pytest.mark.asyncio
+async def test_when_every_take_shows_text_the_shot_fails() -> None:
+    pipeline = Pipeline(
+        (
+            AssetBindingStage("assets", StageState.BINDING_ASSETS),
+            GeneratingStage("generator", StageState.GENERATING, exclusive=True, retry_entry=True),
+            ScoredEvaluatingStage(
+                {1: 0.9, 2: 0.9, 3: 0.9}, text_by_attempt={1: 0.4, 2: 0.4, 3: 0.4}
+            ),
+        ),
+        retry_policy=RetryPolicy(max_attempts=3, accept_best_floor=0.35),
+    )
+    assert (await pipeline.run_shot(_shot())).state is StageState.FAILED

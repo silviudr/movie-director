@@ -7,6 +7,7 @@ needs as arguments, which is what has kept `pipeline/` free of `config/` for ten
 from __future__ import annotations
 
 import contextlib
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
@@ -100,6 +101,7 @@ def build_pipeline(
             FfmpegKeyframeExtractor(ffmpeg=settings.paths.ffmpeg, ffprobe=settings.paths.ffprobe),
             layout,
             threshold=settings.pipeline.evaluation_threshold,
+            samples=settings.pipeline.evaluation_samples,
         ),
     )
     pipeline = Pipeline(
@@ -146,7 +148,27 @@ async def run_script(
 
         accepted: list[str] = []
         failed: list[str] = []
+        decisions: dict[str, dict[str, object]] = {
+            shot_id: {"outcome": "resumed", "detail": "accepted take found on disk"}
+            for shot_id in resumed
+        }
         if report is not None:
+            for ctx in (*report.accepted, *report.failed):
+                last = ctx.history[-1] if ctx.history else None
+                detail = last.detail if last else ""
+                outcome = (
+                    "failed"
+                    if ctx in report.failed
+                    else "best_of_n"
+                    if detail.startswith("accepted best of")
+                    else "accepted"
+                )
+                decisions[ctx.shot.id] = {
+                    "outcome": outcome,
+                    "attempts": ctx.attempt,
+                    "seed": ctx.seed,
+                    "detail": detail,
+                }
             for ctx in report.accepted:
                 accepted.append(ctx.shot.id)
                 if ctx.render is not None:
@@ -157,6 +179,22 @@ async def run_script(
         if clips:
             post = PostProduction(layout, ffmpeg=settings.paths.ffmpeg)
             reel = await post.assemble(clips)
+
+        # Decisions made in memory -- notably a shot kept as the best of N rejected takes -- are
+        # otherwise invisible afterwards. Found in Phase 11 calibration: `inspect` showed every
+        # take of a rescued shot as rejected, with nothing saying it reached the reel anyway.
+        layout.run_dir.mkdir(parents=True, exist_ok=True)
+        (layout.run_dir / "run.json").write_text(
+            json.dumps(
+                {
+                    "run_id": run_id,
+                    "scene_title": scene.title,
+                    "style": _scene_style(scene),
+                    "shots": {k: decisions[k] for k in sorted(decisions)},
+                },
+                indent=2,
+            )
+        )
 
         return RunSummary(
             run_id=run_id,
@@ -216,6 +254,18 @@ def summarise_run(layout: RunLayout) -> Sequence[str]:
             status = "accepted" if report.passed else "rejected"
             failures = ", ".join(str(c) for c in report.failed_criteria) or "-"
             lines.append(f"    seed {take_dir.name}: {status}  failed: {failures}")
+    decisions_file = layout.run_dir / "run.json"
+    if decisions_file.is_file():
+        shots = json.loads(decisions_file.read_text()).get("shots", {})
+        lines.append("  decisions:")
+        lines.extend(
+            f"    {shot_id}: {d['outcome']}  {d.get('detail', '')}".rstrip()
+            for shot_id, d in shots.items()
+        )
     if layout.reel_path.is_file():
         lines.append(f"  reel: {layout.reel_path}")
     return lines
+
+
+def _scene_style(scene: Scene) -> str:
+    return next((shot.style for shot in scene.shots if shot.style), "")

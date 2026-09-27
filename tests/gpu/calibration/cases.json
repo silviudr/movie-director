@@ -1,0 +1,80 @@
+[
+  {
+    "case": "shot-000_20260926",
+    "characters": [],
+    "expected": "fail",
+    "key_criterion": "burned_in_text",
+    "why": "Empty lobby as scripted, but a lit EXIT-style sign glows top left.",
+    "visual_prompt": "Wide shot of the hotel lobby interior at night. Rain streaks heavily against tall glass windows, distorting the city lights outside. The room is dimly lit, save for a single green-shaded lamp on the front desk in the distance. No characters are visible yet."
+  },
+  {
+    "case": "shot-001_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "character_consistency",
+    "why": "A different man: younger, narrower face, green coat.",
+    "visual_prompt": "Medium shot from behind the glass doors. MARLOWE, wearing a soaked trench coat and fedora, pushes through the revolving door. Water drips from his hat brim and coat. He steps inside, shaking off the rain slightly, and pauses."
+  },
+  {
+    "case": "shot-002_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "visual_artifacts",
+    "why": "Right man, but a malformed gaping mouth in keyframe 2.",
+    "visual_prompt": "Close-up on MARLOWE'S face. He is tired, rain on his cheeks. He looks directly toward the desk. His expression is weary and resentful. His jaw tightens as if speaking."
+  },
+  {
+    "case": "shot-002_1635329513",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "pass",
+    "key_criterion": null,
+    "why": "Right man, clean frames.",
+    "visual_prompt": "Close-up on MARLOWE'S face. He is tired, rain on his cheeks. He looks directly toward the desk. His expression is weary and resentful. His jaw tightens as if speaking."
+  },
+  {
+    "case": "shot-003_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "visual_artifacts",
+    "why": "Background flags and walls smeared and melted; coat is a different colour.",
+    "visual_prompt": "Over-the-shoulder shot from behind Marlowe. He walks slowly across the polished lobby floor toward the front desk. He places his wet fedora down on the desk next to the glowing green lamp."
+  },
+  {
+    "case": "r2-shot-000_294681269",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "pass",
+    "key_criterion": null,
+    "why": "Marlowe walks through a revolving door seen through rain-streaked glass. The softness is the rain; the shot is usable. The first rubric rejected it as 'melted'.",
+    "visual_prompt": "Wide shot. Rain streaks heavily down the tall glass windows of the hotel lobby. MARLOWE pushes through the revolving door from the street, water dripping from his soaked trench coat and fedora. He stops inside, framed against the bright, wet exterior. The lobby interior is dark and cavernous."
+  },
+  {
+    "case": "r2-shot-002_294681269",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "visual_artifacts",
+    "why": "Hand fused into the desk and a warped lamp shade in keyframes 2-3: genuine structural breakage.",
+    "visual_prompt": "Over-the-shoulder shot from behind Marlowe. He walks towards the empty front desk. The camera follows him slowly. He reaches the desk, his wet hand resting on the wood next to the single green-shaded lamp. He places his hat beside it. The shot ends focused on the hat and the warm lamp light in the dim room."
+  },
+  {
+    "case": "r3-shot-002_20260926",
+    "characters": [
+      "Marlowe"
+    ],
+    "expected": "fail",
+    "key_criterion": "character_consistency",
+    "why": "An unscripted second man stands at the desk. The evaluator scored character consistency 1.0 because nothing asks it to penalise extra people; best-of-N then put it in the film.",
+    "visual_prompt": "Over-the-shoulder shot from behind Marlowe. In the background, an empty front desk is visible. On the desk, a single green-shaded lamp emits a warm, yellowish glow, illuminating the dust motes in the air. The rest of the lobby is in shadow."
+  }
+]

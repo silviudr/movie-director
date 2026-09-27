@@ -7,7 +7,7 @@
       "index": 0,
       "message": {
         "role": "assistant",
-        "content": "{\"scores\": [{\"criterion\": \"character_consistency\", \"score\": 0.95, \"comment\": \"character_consistency looks consistent\"}, {\"criterion\": \"wardrobe_consistency\", \"score\": 0.95, \"comment\": \"wardrobe_consistency looks consistent\"}, {\"criterion\": \"lighting_continuity\", \"score\": 0.95, \"comment\": \"lighting_continuity looks consistent\"}, {\"criterion\": \"visual_artifacts\", \"score\": 0.95, \"comment\": \"visual_artifacts looks consistent\"}], \"notes\": \"partial\"}"
+        "content": "{\"observations\": [\"Marlowe is visible and consistent.\"], \"scores\": [{\"criterion\": \"character_consistency\", \"score\": 0.95, \"comment\": \"character_consistency looks consistent\"}, {\"criterion\": \"wardrobe_consistency\", \"score\": 0.95, \"comment\": \"wardrobe_consistency looks consistent\"}, {\"criterion\": \"lighting_continuity\", \"score\": 0.95, \"comment\": \"lighting_continuity looks consistent\"}, {\"criterion\": \"visual_artifacts\", \"score\": 0.95, \"comment\": \"visual_artifacts looks consistent\"}], \"notes\": \"partial\"}"
       },
       "finish_reason": "stop"
     }

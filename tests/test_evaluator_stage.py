@@ -227,9 +227,12 @@ def test_the_user_prompt_names_who_must_appear_and_which_image_is_whose() -> Non
     assert "The shot must show: Marlowe, Vivian." in text
 
 
-def test_the_rubric_caps_an_absent_character_at_zero() -> None:
-    assert "does not appear in any keyframe scores 0.0" in EVALUATOR_SYSTEM_PROMPT
-    assert "When in doubt, score lower" in EVALUATOR_SYSTEM_PROMPT
+def test_the_rubric_uses_a_severity_scale_not_caps() -> None:
+    """Phase 11: mandatory caps flattened every take to the cap value, good or bad alike."""
+    assert "at most" not in EVALUATOR_SYSTEM_PROMPT
+    assert "Use the whole scale" in EVALUATOR_SYSTEM_PROMPT
+    assert "absent, or clearly a different person, is a failure" in EVALUATOR_SYSTEM_PROMPT
+    assert "Never try to recognise or name a real person" in EVALUATOR_SYSTEM_PROMPT
 
 
 def test_observations_come_before_scores_in_the_schema() -> None:
@@ -247,3 +250,24 @@ async def test_observations_are_kept_in_the_report_notes(tmp_path: Path) -> None
     ctx = await _stage(handler, layout).run(_context(tmp_path, layout))
     assert ctx.evaluation is not None
     assert "jaw is noticeably narrower" in ctx.evaluation.notes
+
+
+@pytest.mark.asyncio
+async def test_several_judgements_are_combined_by_median(tmp_path: Path) -> None:
+    """Pass, drift, pass: the median character score is the passing one."""
+    layout = _layout(tmp_path)
+    handler, seen = _replaying("eval_pass", "eval_drift", "eval_pass")
+    ctx = await _stage(handler, layout, samples=3).run(_context(tmp_path, layout))
+
+    assert len(seen) == 3
+    assert ctx.evaluation is not None
+    scores = {s.criterion: s.score for s in ctx.evaluation.scores}
+    assert scores[EvaluationCriterion.CHARACTER_CONSISTENCY] == 0.95
+    assert ctx.evaluation.passed
+    assert "[judgement 2]" in ctx.evaluation.notes
+
+
+def test_zero_samples_is_rejected(tmp_path: Path) -> None:
+    handler, _ = _replaying("eval_pass")
+    with pytest.raises(ValueError, match="samples"):
+        _stage(handler, _layout(tmp_path), samples=0)

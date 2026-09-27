@@ -131,9 +131,13 @@ class PipelineSettings(BaseModel):
     max_attempts: Annotated[int, Field(ge=1)] = 3
     max_concurrent_shots: Annotated[int, Field(ge=1)] = 2
     evaluation_threshold: Annotated[float, Field(ge=0.0, le=1.0)] = 0.7
+    accept_best_floor: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
+    """Keep the best take when every attempt is rejected. See `RetryPolicy`."""
+    evaluation_samples: Annotated[int, Field(ge=1)] = 1
+    """Independent evaluator judgements per take; the median is used."""
 
     def retry_policy(self) -> RetryPolicy:
-        return RetryPolicy(max_attempts=self.max_attempts)
+        return RetryPolicy(max_attempts=self.max_attempts, accept_best_floor=self.accept_best_floor)
 
 
 def resolve_config_path(explicit: Path | str | None = None) -> Path | None:

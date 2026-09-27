@@ -110,8 +110,13 @@ class EvaluatorStage:
         *,
         threshold: float = 0.7,
         max_reask_attempts: int = 1,
+        samples: int = 1,
     ) -> None:
+        if samples < 1:
+            msg = f"samples must be >= 1, got {samples}"
+            raise ValueError(msg)
         self.client = client
+        self.samples = samples
         self.extractor = extractor
         self.layout = layout
         self.threshold = threshold
@@ -155,25 +160,21 @@ class EvaluatorStage:
             ),
         ]
 
-        response = await ask_with_reask(
-            self.client,
-            messages,
-            EvaluationResponse,
-            max_reask_attempts=self.max_reask_attempts,
-            build_reask=evaluator_reask_prompt,
-            on_exhausted=EvaluatorError,
-        )
-
-        report = EvaluationReport(
-            shot_id=ctx.shot.id,
-            attempt=ctx.attempt,
-            scores=tuple(
-                CriterionScore(criterion=entry.criterion, score=entry.score, comment=entry.comment)
-                for entry in response.scores
-            ),
-            threshold=self.threshold,
-            notes="\n".join(filter(None, [response.notes, *response.observations])),
-        )
+        # Several independent judgements, median per criterion. Found in Phase 11: the same take
+        # scored 0.8, 0.2 and 1.0 on three runs, so a single reply is a coin toss; a median of three
+        # separated good takes from bad ones on the calibration set.
+        responses = [
+            await ask_with_reask(
+                self.client,
+                messages,
+                EvaluationResponse,
+                max_reask_attempts=self.max_reask_attempts,
+                build_reask=evaluator_reask_prompt,
+                on_exhausted=EvaluatorError,
+            )
+            for _ in range(self.samples)
+        ]
+        report = _median_report(responses, ctx=ctx, threshold=self.threshold)
         await asyncio.to_thread(self.layout.write_evaluation, report, seed=ctx.seed)
         return ctx.with_artifacts(evaluation=report)
 
@@ -198,3 +199,31 @@ def _group_by_character(ctx: ShotContext) -> list[tuple[str, int]]:
         else:
             groups.append((asset.character, 1))
     return groups
+
+
+def _median_report(
+    responses: list[EvaluationResponse], *, ctx: ShotContext, threshold: float
+) -> EvaluationReport:
+    """Combine independent judgements: the median score per criterion, every observation kept."""
+    by_criterion: dict[EvaluationCriterion, list[ScoreEntry]] = {}
+    for response in responses:
+        for entry in response.scores:
+            by_criterion.setdefault(entry.criterion, []).append(entry)
+    scores = []
+    for criterion, entries in by_criterion.items():
+        ranked = sorted(entries, key=lambda e: e.score)
+        middle = ranked[len(ranked) // 2]
+        scores.append(
+            CriterionScore(criterion=criterion, score=middle.score, comment=middle.comment)
+        )
+    notes: list[str] = []
+    for index, response in enumerate(responses, start=1):
+        prefix = f"[judgement {index}] " if len(responses) > 1 else ""
+        notes.extend(f"{prefix}{line}" for line in (response.notes, *response.observations) if line)
+    return EvaluationReport(
+        shot_id=ctx.shot.id,
+        attempt=ctx.attempt,
+        scores=tuple(scores),
+        threshold=threshold,
+        notes="\n".join(notes),
+    )

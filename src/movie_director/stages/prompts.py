@@ -114,23 +114,23 @@ after problems.
 
 Do not invert these.
 
-RUBRIC - these caps are mandatory:
-- character_consistency: a required character who does not appear in any keyframe scores 0.0. \
-A clearly different person from the reference scores at most 0.3. If the face is never visible, \
-judge build, hair and silhouette and score at most 0.7 - identity is then unconfirmed.
-- wardrobe_consistency: a different garment or a clearly different colour scores at most 0.4. \
-If the character is absent, score 0.0.
-- visual_artifacts: any melted, smeared or warped region - even in the background, even in one \
-keyframe - scores at most 0.4. Grade mouths, hands and eyes by severity: a mouth that is soft \
-or slightly smudged while speaking is normal at this resolution and scores around 0.7; a gaping \
-hole, a doubled or missing feature, or a mouth melting into the face scores at most 0.3.
-- burned_in_text: legible text scores at most 0.2. A lit sign, plaque or lettering-like shape, \
-even if unreadable, scores at most 0.5.
-- lighting_continuity: a clear change of colour grade or light direction between keyframes scores \
-at most 0.5.
+WHAT EACH CRITERION MEANS:
+- character_consistency: is each required character present, and the same person as their \
+reference? A required character who is absent, or clearly a different person, is a failure.
+- wardrobe_consistency: do garments and their colours match the reference?
+- visual_artifacts: an artifact is something LOSING ITS STRUCTURE - fingers fusing, a hand \
+melting into a surface, straight architectural lines bending, objects merging, a face sliding, a \
+gaping or doubled mouth. Deliberate softness is NOT an artifact: rain or condensation on glass, a \
+figure seen through wet glass, motion blur, shallow depth of field, film grain, haze or smoke, a \
+mouth that is merely soft while speaking.
+- burned_in_text: any legible text, or a lit sign or lettering-like shape, is a failure.
+- lighting_continuity: a clear change of grade or light direction between keyframes.
 
-When in doubt, score lower. A rejected take is simply rendered again; a bad take that passes ends \
-up in the film.
+Use the whole scale. 0.9-1.0: no problem a viewer would notice. 0.6-0.8: minor, would pass in \
+motion. 0.3-0.5: noticeable, a careful viewer would object. 0.0-0.2: broken, unusable. Score each \
+criterion by the WORST thing you observed for it, and only for it.
+
+A rejected take is simply rendered again; a bad take that passes ends up in the film.
 """
 
 

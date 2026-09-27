@@ -35,5 +35,8 @@ ffprobe = "ffprobe"
 [pipeline]
 shot_duration_seconds = 6.0
 max_attempts = 3
+accept_best_floor = 0.35
 max_concurrent_shots = 1
-evaluation_threshold = 0.6
+# Calibrated on tests/gpu/calibration (7 real takes, 2026-09-26). Thin margins: grow the set.
+evaluation_threshold = 0.65
+evaluation_samples = 3

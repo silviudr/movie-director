@@ -100,6 +100,7 @@ def build_pipeline(
             FfmpegKeyframeExtractor(ffmpeg=settings.paths.ffmpeg, ffprobe=settings.paths.ffprobe),
             layout,
             threshold=settings.pipeline.evaluation_threshold,
+            samples=settings.pipeline.evaluation_samples,
         ),
     )
     pipeline = Pipeline(

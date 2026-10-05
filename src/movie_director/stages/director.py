@@ -41,7 +41,11 @@ from movie_director.stages.prompts import (
     reask_prompt,
 )
 from movie_director.stages.reask import ask_with_reask
-from movie_director.stages.screenplay import extract_dialogue, missing_dialogue
+from movie_director.stages.screenplay import (
+    extract_dialogue,
+    missing_dialogue,
+    out_of_order_dialogue,
+)
 
 __all__ = [
     "Director",
@@ -122,28 +126,43 @@ class DraftShot(BaseModel):
         """
         if not isinstance(data, dict):
             return data
-        characters = [c for c in data.get("characters") or () if isinstance(c, str)]
+        characters: list[str] = []
+        for raw in data.get("characters") or ():
+            if isinstance(raw, str):
+                name, _ = split_screenplay_name(raw)
+                if name and name not in characters:
+                    characters.append(name)
         canonical = {name.casefold(): name for name in characters}
         repaired: list[object] = []
         for line in data.get("dialogue") or ():
-            name = (
-                line.get("character")
+            fields = (
+                line
                 if isinstance(line, dict)
-                else getattr(line, "character", None)
+                else (line.model_dump() if isinstance(line, DraftDialogueLine) else None)
             )
-            if not isinstance(name, str) or not name.strip():
+            if fields is None or not isinstance(fields.get("character"), str):
+                repaired.append(line)
+                continue
+            name, heard_only = split_screenplay_name(fields["character"])
+            if not name:
                 repaired.append(line)
                 continue
             listed = canonical.setdefault(name.casefold(), name)
             if listed == name and name not in characters:
                 characters.append(name)
-            if isinstance(line, dict):
-                repaired.append({**line, "character": listed})
-            elif isinstance(line, DraftDialogueLine):
-                repaired.append(line.model_copy(update={"character": listed}))
-            else:
-                repaired.append(line)
-        return {**data, "characters": characters, "dialogue": repaired}
+            text = strip_parentheticals(str(fields.get("text", "")))
+            repaired.append(
+                {
+                    **fields,
+                    "character": listed,
+                    "text": text or str(fields.get("text", "")),
+                    "voice_over": bool(fields.get("voice_over")) or heard_only,
+                }
+            )
+        cleaned = {**data, "characters": characters, "dialogue": repaired}
+        if isinstance(data.get("on_screen_text"), str):
+            cleaned["on_screen_text"] = strip_wrapping_quotes(data["on_screen_text"])
+        return cleaned
 
     def visible_characters(self, cast: Sequence[str]) -> tuple[str, ...]:
         """`characters`, plus any cast member the visual prompt names.
@@ -188,9 +207,10 @@ class DraftShot(BaseModel):
             music=self.music,
             style=style,
             on_screen_text=self.on_screen_text,
-            duration_seconds=self.duration_seconds
-            if self.duration_seconds is not None
-            else default_duration,
+            duration_seconds=fit_duration(
+                self.duration_seconds if self.duration_seconds is not None else default_duration,
+                words=sum(len(line.text.split()) for line in self.dialogue),
+            ),
         )
 
 
@@ -250,14 +270,22 @@ class Director:
         def dialogue_is_complete(reply: DirectorResponse) -> str | None:
             spoken = [line.text for shot in reply.shots for line in shot.dialogue]
             missing = missing_dialogue(script_lines, spoken)
-            if not missing:
-                return None
-            listed = "\n".join(f'  - {speaker}: "{line}"' for speaker, line in missing)
-            return (
-                "The breakdown leaves out dialogue that is in the script. Every spoken line must "
-                "appear in the `dialogue` of the shot where it is spoken, attributed to its "
-                f"speaker. Missing:\n{listed}\nKeep the spoken words out of visual_prompt."
-            )
+            if missing:
+                listed = "\n".join(f'  - {speaker}: "{line}"' for speaker, line in missing)
+                return (
+                    "The breakdown leaves out dialogue that is in the script. Every spoken line "
+                    "must appear in the `dialogue` of the shot where it is spoken, attributed to "
+                    f"its speaker. Missing:\n{listed}\nKeep the spoken words out of visual_prompt."
+                )
+            moved = out_of_order_dialogue(script_lines, spoken)
+            if moved:
+                listed = "\n".join(f'  - {speaker}: "{line}"' for speaker, line in moved)
+                return (
+                    "The breakdown puts dialogue in a different order from the script. Lines must "
+                    "be spoken in script order, because each one answers the one before it. Moved "
+                    f"earlier than the script places them:\n{listed}"
+                )
+            return None
 
         response = await ask_with_reask(
             self.client,
@@ -284,3 +312,60 @@ class Director:
             for index, draft in enumerate(response.shots)
         )
         return Scene(id=scene_id, title=response.title, source_text=source_text, shots=shots)
+
+
+_SCREENPLAY_MARKER = re.compile(r"\s*\((?P<mark>[^)]*)\)\s*$")
+_HEARD_ONLY = {"V.O.", "VO", "V/O", "O.S.", "OS", "O.C.", "OC", "VOICE-OVER", "VOICEOVER"}
+_PARENTHETICAL = re.compile(r"\([^)]*\)")
+
+
+def split_screenplay_name(raw: str) -> tuple[str, bool]:
+    """`CAEL (V.O.)` -> (`CAEL`, True). Screenplay extensions are not part of a name.
+
+    Found in the Three Deaths test: the Director copied `(V.O.)` into the speaker's name and left
+    `voice_over` off, so the asset manager looked for a folder named `cael-v-o` and demanded a face.
+    """
+    name, heard_only = raw.strip(), False
+    while (match := _SCREENPLAY_MARKER.search(name)) is not None:
+        mark = match.group("mark").strip().upper().replace(" ", "")
+        if mark.replace("'", "") in {"CONTD", "CONT", "CONTINUED"} or mark in _HEARD_ONLY:
+            heard_only = heard_only or mark in _HEARD_ONLY
+            name = name[: match.start()].strip()
+        else:
+            break
+    return name, heard_only
+
+
+def strip_parentheticals(text: str) -> str:
+    """Remove delivery notes like `(softening slightly)` -- they are directions, not words to say.
+
+    Found in the Three Deaths test: six lines carried screenplay parentheticals inside the dialogue
+    text, which the video model would have spoken aloud.
+    """
+    return " ".join(_PARENTHETICAL.sub(" ", text).split())
+
+
+def strip_wrapping_quotes(text: str) -> str:
+    """Drop wrapping quotes: around a title or epigraph they are punctuation, not text to render."""
+    stripped = text.strip()
+    pairs = {'"': '"', "'": "'", "\u201c": "\u201d"}
+    while len(stripped) >= 2 and pairs.get(stripped[0]) == stripped[-1]:
+        stripped = stripped[1:-1].strip()
+    return stripped
+
+
+SPEECH_WORDS_PER_SECOND = 2.5
+"""Unhurried screen delivery. Used only to make sure a shot is long enough for its lines."""
+
+MAX_RENDER_SECONDS = 15.0
+"""The longest shot MiniMax-H3 was trained on (~362 frames at 24 fps)."""
+
+
+def fit_duration(planned: float, *, words: int) -> float:
+    """Lengthen a shot whose dialogue cannot be spoken in it, up to what the model can render.
+
+    Found in the Three Deaths test: the Director gave every shot the 8 s target, while Claude's
+    longer speeches need 12-14 s at a natural pace and would have been rushed or cut off.
+    """
+    needed = words / SPEECH_WORDS_PER_SECOND + 1.0 if words else 0.0
+    return min(max(planned, needed), max(planned, MAX_RENDER_SECONDS))

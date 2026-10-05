@@ -18,6 +18,8 @@ TRIPS_RULE = [
     ("text-rendering-verb", "a sign reading CLOSED swings in the wind"),
     ("text-rendering-verb", "a newspaper on the desk says the mayor resigned"),
     ("text-rendering-verb", "a brass plaque inscribed with the firm's name"),
+    ("named-text", "folders labeled 'Fourth-Wall Violators' fan across the desk"),
+    ("named-text", 'a dossier titled "Pending Existential Crises" sits open'),
     ("speaker-attribution", "MARLOWE: she walked in out of the rain"),
     ("speaker-attribution", "DR. EVELYN WATTS: take a seat"),
 ]

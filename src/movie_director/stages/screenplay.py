@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-__all__ = ["ScriptLine", "extract_dialogue", "missing_dialogue"]
+__all__ = ["ScriptLine", "extract_dialogue", "missing_dialogue", "out_of_order_dialogue"]
 
 ScriptLine = tuple[str, str]
 """Speaker and what they say."""
@@ -75,3 +75,31 @@ def missing_dialogue(
         if words and sum(w in heard for w in words) / len(words) < coverage:
             missing.append((speaker, line))
     return missing
+
+
+def out_of_order_dialogue(
+    script_lines: Iterable[ScriptLine], spoken: Iterable[str]
+) -> list[ScriptLine]:
+    """Script lines the breakdown speaks *before* a line that precedes them in the script.
+
+    Found in the Three Deaths test: the Director moved Jonathan's compliment two shots earlier,
+    so Claude's reply no longer followed it. Each script line is located at the first spoken line
+    sharing at least half its words; a line located before its predecessor is out of order.
+    """
+    heard = [set(_words(text)) for text in spoken]
+    moved: list[ScriptLine] = []
+    latest = -1
+    for speaker, line in script_lines:
+        words = set(_words(line))
+        if not words:
+            continue
+        position = next(
+            (i for i, said in enumerate(heard) if len(words & said) * 2 >= len(words)), None
+        )
+        if position is None:
+            continue
+        if position < latest:
+            moved.append((speaker, line))
+        else:
+            latest = position
+    return moved

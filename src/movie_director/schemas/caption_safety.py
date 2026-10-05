@@ -100,6 +100,16 @@ RULES: Final[tuple[CaptionSafetyRule, ...]] = (
         "'a sign reading CLOSED'",
     ),
     CaptionSafetyRule(
+        name="named-text",
+        pattern=re.compile(
+            r"\b(?:labell?ed|titled|marked|stamped|headed)\b\s*:?\s*['\"\u2018\u201c]",
+            re.IGNORECASE,
+        ),
+        explanation="an object described by the exact words printed on it",
+        remedy="describe the object without its wording, or, if the script requires the text to "
+        "be read, put the exact text in on_screen_text instead",
+    ),
+    CaptionSafetyRule(
         name="speaker-attribution",
         pattern=re.compile(r"(?m)^\s*[A-Z][A-Z' .\-]{1,30}:\s"),
         explanation="a screenplay-style speaker cue, which belongs to dialogue rather than to the "
@@ -110,7 +120,7 @@ RULES: Final[tuple[CaptionSafetyRule, ...]] = (
 
 
 INTENDED_TEXT_RULES: Final[frozenset[str]] = frozenset(
-    {"screen-text-directive", "text-rendering-verb"}
+    {"screen-text-directive", "text-rendering-verb", "named-text"}
 )
 """Rules waived for a shot that carries explicit, intended `on_screen_text` (a title card, a sign
 the audience must read). Describing such a shot honestly means saying "title card" or "a sign

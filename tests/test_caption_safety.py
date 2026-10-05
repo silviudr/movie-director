@@ -20,6 +20,9 @@ TRIPS_RULE = [
     ("text-rendering-verb", "a brass plaque inscribed with the firm's name"),
     ("named-text", "folders labeled 'Fourth-Wall Violators' fan across the desk"),
     ("named-text", 'a dossier titled "Pending Existential Crises" sits open'),
+    ("single-quoted-text", "folders are visible: 'Fourth-Wall Violators', 'Excessive Smoldering'"),
+    ("text-on-surface", "the camera pushes in on the number 17 written on a header"),
+    ("text-rendering-verb", "a form reading APPROVED sits on the blotter"),
     ("speaker-attribution", "MARLOWE: she walked in out of the rain"),
     ("speaker-attribution", "DR. EVELYN WATTS: take a seat"),
 ]
@@ -32,6 +35,9 @@ CLEAN_PROMPTS = [
     "cigarette smoke curls through a shaft of light from a half-open door",
     "close on her hands, trembling, as she sets down the glass",
     "a black sedan idles at the kerb, wipers beating against the downpour",
+    "Close up on Jonathan's face, the blinds' shadows striping his collar",
+    "Claude's hands re-file a folder with inhuman squareness",
+    "a form stamps itself and the blue seal glows",
 ]
 
 

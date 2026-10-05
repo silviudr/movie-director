@@ -151,3 +151,36 @@ def test_run_then_inspect(
 def test_the_parser_requires_a_subcommand() -> None:
     with pytest.raises(SystemExit):
         build_parser().parse_args([])
+
+
+def test_plan_prints_the_breakdown_without_rendering(
+    asset_tree: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_client(role: str, settings: object, **kwargs: object) -> VllmClient:
+        return _stub_client("director_valid")
+
+    monkeypatch.setattr("movie_director.composition.VllmClient", fake_client)
+    script = tmp_path / "script.txt"
+    script.write_text("INT. LOBBY - NIGHT\\nMarlowe steps in from the rain.")
+    saved = tmp_path / "plan.json"
+
+    code = main(
+        [
+            "--config",
+            str(_config(asset_tree, tmp_path)),
+            "plan",
+            "--script",
+            str(script),
+            "--json",
+            str(saved),
+        ]
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Cold Open: 2 shots" in out
+    assert "Marlowe: You never called me back." in out
+    assert saved.is_file()
+    assert not (tmp_path / "out" / "runs").exists(), "plan must not render anything"

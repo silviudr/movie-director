@@ -34,6 +34,7 @@ __all__ = [
     "RunSummary",
     "build_pipeline",
     "find_accepted_take",
+    "plan_script",
     "run_script",
     "summarise_run",
 ]
@@ -272,3 +273,24 @@ def summarise_run(layout: RunLayout) -> Sequence[str]:
 
 def _scene_style(scene: Scene) -> str:
     return next((shot.style for shot in scene.shots if shot.style), "")
+
+
+async def plan_script(
+    settings: Settings,
+    script_text: str,
+    *,
+    scene_id: str = "plan",
+    director_client: ChatClient | None = None,
+) -> Scene:
+    """Run only the Director: see the shot breakdown before spending any GPU time on renders."""
+    client = director_client
+    owned: VllmClient | None = None
+    if client is None:
+        owned = VllmClient("director", settings.vllm.director)
+        client = owned
+    try:
+        director = Director(client, target_duration_seconds=settings.pipeline.shot_duration_seconds)
+        return await director.direct(script_text, scene_id=scene_id)
+    finally:
+        if owned is not None:
+            await owned.aclose()

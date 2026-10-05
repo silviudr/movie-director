@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from movie_director import __version__
-from movie_director.composition import run_script, summarise_run
+from movie_director.composition import plan_script, run_script, summarise_run
 from movie_director.config.errors import ConfigurationError
 from movie_director.config.preflight import assert_ready, preflight
 from movie_director.config.settings import Settings, load_settings
@@ -47,6 +47,12 @@ def build_parser() -> argparse.ArgumentParser:
     inspect.add_argument("--run-id", required=True)
 
     sub.add_parser("preflight", help="check binaries, scripts and endpoints before a run")
+
+    plan = sub.add_parser(
+        "plan", help="show the Director's shot breakdown for a script, without rendering"
+    )
+    plan.add_argument("--script", type=Path, required=True, help="the script file to plan")
+    plan.add_argument("--json", type=Path, default=None, help="also save the breakdown as JSON")
     return parser
 
 
@@ -108,10 +114,41 @@ def _cmd_preflight(args: argparse.Namespace) -> int:
     return 1
 
 
+def _cmd_plan(args: argparse.Namespace) -> int:
+    settings = _settings(args)
+    if not args.script.is_file():
+        print(f"error: script file {str(args.script)!r} does not exist", file=sys.stderr)
+        return 2
+    scene = asyncio.run(plan_script(settings, args.script.read_text()))
+    total = sum(shot.duration_seconds for shot in scene.shots)
+    print(f"{scene.title}: {len(scene.shots)} shots, {total:.0f}s")
+    style = next((shot.style for shot in scene.shots if shot.style), "")
+    if style:
+        print(f"style: {style}")
+    for shot in scene.shots:
+        who = ", ".join(shot.characters) or "-"
+        print(f"\n[{shot.index:02d}] {shot.duration_seconds:.0f}s  characters: {who}")
+        print(f"     {shot.visual_prompt}")
+        if shot.on_screen_text:
+            print(f'     TEXT: "{shot.on_screen_text}"')
+        for line in shot.dialogue:
+            vo = " (V.O.)" if line.voice_over else ""
+            print(f"     {line.character}{vo}: {line.text}")
+    if args.json is not None:
+        args.json.write_text(scene.model_dump_json(indent=2))
+        print(f"\nsaved {args.json}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point. Takes argv so tests can call it without touching `sys.argv`."""
     args = build_parser().parse_args(argv)
-    handlers = {"run": _cmd_run, "inspect": _cmd_inspect, "preflight": _cmd_preflight}
+    handlers = {
+        "run": _cmd_run,
+        "inspect": _cmd_inspect,
+        "preflight": _cmd_preflight,
+        "plan": _cmd_plan,
+    }
     try:
         return handlers[args.command](args)
     except ConfigurationError as exc:

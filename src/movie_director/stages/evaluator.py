@@ -168,6 +168,7 @@ class EvaluatorStage:
                     keyframe_count=len(keyframes),
                     characters=ctx.shot.characters,
                     on_screen_text=ctx.shot.on_screen_text,
+                    heard_only=_heard_only(ctx),
                 ),
                 images=images,
             ),
@@ -240,3 +241,10 @@ def _median_report(
         threshold=threshold,
         notes="\n".join(notes),
     )
+
+
+def _heard_only(ctx: ShotContext) -> tuple[str, ...]:
+    """Speakers whose every line in this shot is a voice-over: nobody should see them."""
+    speakers = {line.character for line in ctx.shot.dialogue}
+    on_screen = {line.character for line in ctx.shot.dialogue if not line.voice_over}
+    return tuple(sorted(speakers - on_screen))

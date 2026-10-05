@@ -137,7 +137,12 @@ mouth that is merely soft while speaking.
 EXCEPT text the shot is explicitly meant to show, which you will be told. Intended text rendered \
 correctly scores high; intended text that is garbled or misspelled, or any other text, is a \
 failure.
-- lighting_continuity: a clear change of grade or light direction between keyframes.
+- lighting_continuity: a clear change of grade or light direction between keyframes that the \
+shot description does NOT ask for.
+
+Changes the shot description asks for are never failures: a scripted fade to black, light \
+cooling or dimming, a cut to an insert, a character leaving frame. Judge continuity only against \
+what the shot is meant to do.
 
 Use the whole scale. 0.9-1.0: no problem a viewer would notice. 0.6-0.8: minor, would pass in \
 motion. 0.3-0.5: noticeable, a careful viewer would object. 0.0-0.2: broken, unusable. Score each \
@@ -154,6 +159,7 @@ def evaluator_user_prompt(
     keyframe_count: int,
     characters: Sequence[str],
     on_screen_text: str = "",
+    heard_only: Sequence[str] = (),
 ) -> str:
     """Say which image is which, and who the shot must show."""
     lines: list[str] = []
@@ -170,7 +176,15 @@ def evaluator_user_prompt(
         f"Images {first_key}-{first_key + keyframe_count - 1}: keyframes from the rendered shot, "
         f"in time order (keyframe 1 is image {first_key})."
     )
-    required = ", ".join(characters) if characters else "no named characters"
+    seen = [name for name in characters if name not in heard_only]
+    required = ", ".join(seen) if seen else "no named characters"
+    if heard_only:
+        # Found in the Three Deaths run: a voice-over narrator listed as a character was demanded
+        # on screen, and his absence was scored as a character-consistency failure.
+        required += (
+            f". Only heard, never seen (voice-over): {', '.join(heard_only)} -- their absence "
+            f"from the frame is correct"
+        )
     intended = (
         f'\nThis shot is MEANT to show this exact text: "{on_screen_text}". That text is intended; '
         f"judge whether it is legible and correctly spelled. Any other text is still a failure."

@@ -282,3 +282,17 @@ def test_the_evaluator_is_told_which_text_is_intended() -> None:
     assert 'MEANT to show this exact text: "THE DISCOVERY"' in with_text
     without = evaluator_user_prompt(PROMPT, reference_groups=[], keyframe_count=3, characters=())
     assert "meant to show no text at all" in without
+
+
+def test_a_voice_over_speaker_is_not_demanded_on_screen() -> None:
+    from movie_director.stages.prompts import evaluator_user_prompt
+
+    text = evaluator_user_prompt(
+        PROMPT, reference_groups=[], keyframe_count=3, characters=("Cael",), heard_only=("Cael",)
+    )
+    assert "The shot must show: no named characters" in text
+    assert "Only heard, never seen (voice-over): Cael" in text
+
+
+def test_scripted_changes_are_not_continuity_failures() -> None:
+    assert "Changes the shot description asks for are never failures" in EVALUATOR_SYSTEM_PROMPT

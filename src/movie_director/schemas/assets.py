@@ -32,6 +32,8 @@ class AssetKind(StrEnum):
 
     REFERENCE_IMAGE = "reference_image"
     VOICE_CLIP = "voice_clip"
+    SCENE_REFERENCE = "scene_reference"
+    """The setting and its props -- the same for every shot of a scene, bound to all of them."""
 
 
 class ResolvedAsset(BaseModel):

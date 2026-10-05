@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from movie_director.adapters.messages import Message
 from movie_director.adapters.protocols import ChatClient
-from movie_director.schemas.caption_safety import assert_caption_safe
+from movie_director.schemas.caption_safety import INTENDED_TEXT_RULES, assert_caption_safe
 from movie_director.schemas.constants import (
     DEFAULT_SHOT_DURATION_SECONDS,
     MAX_SHOT_DURATION_SECONDS,
@@ -59,6 +59,7 @@ class DraftDialogueLine(BaseModel):
 
     character: NonEmptyStr
     text: NonEmptyStr
+    voice_over: bool = False
 
 
 class DraftSoundCue(BaseModel):
@@ -82,14 +83,16 @@ class DraftShot(BaseModel):
     sound: tuple[DraftSoundCue, ...] = ()
     characters: tuple[str, ...] = ()
     music: str = ""
+    on_screen_text: str = ""
     duration_seconds: (
         Annotated[float, Field(ge=MIN_SHOT_DURATION_SECONDS, le=MAX_SHOT_DURATION_SECONDS)] | None
     ) = None
 
-    @field_validator("visual_prompt")
-    @classmethod
-    def _visual_prompt_is_caption_safe(cls, value: str) -> str:
-        return assert_caption_safe(value, field="visual_prompt")
+    @model_validator(mode="after")
+    def _visual_prompt_is_caption_safe(self) -> Self:
+        allow = INTENDED_TEXT_RULES if self.on_screen_text.strip() else frozenset()
+        assert_caption_safe(self.visual_prompt, field="visual_prompt", allow=allow)
+        return self
 
     @field_validator("music")
     @classmethod
@@ -161,7 +164,10 @@ class DraftShot(BaseModel):
         return tuple(listed)
 
     def as_dialogue_lines(self) -> tuple[DialogueLine, ...]:
-        return tuple(DialogueLine(character=d.character, text=d.text) for d in self.dialogue)
+        return tuple(
+            DialogueLine(character=d.character, text=d.text, voice_over=d.voice_over)
+            for d in self.dialogue
+        )
 
     def to_shot(
         self,
@@ -181,6 +187,7 @@ class DraftShot(BaseModel):
             characters=self.visible_characters(cast),
             music=self.music,
             style=style,
+            on_screen_text=self.on_screen_text,
             duration_seconds=self.duration_seconds
             if self.duration_seconds is not None
             else default_duration,

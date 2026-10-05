@@ -55,8 +55,18 @@ colour, film stock or grade, aspect ratio (say "full frame, no letterbox bars" o
 letterbox explicitly), and the character of the lighting. Every shot is rendered with it, so \
 do not restate or contradict it inside a shot.
 
+INTENDED TEXT. Only when the script explicitly asks the audience to READ something - a title \
+card, an epigraph, a sign or label it insists must be legible - put that exact text in \
+`on_screen_text`, spelled exactly as written. Describe the card or sign's look in visual_prompt \
+without the words. Any shot the script does not explicitly ask to show text has an empty \
+`on_screen_text`.
+
+VOICE-OVER. A line spoken by someone not visible in the shot - narration, a voice from \
+nowhere, (V.O.) in the script - is still a dialogue line, with `voice_over` set to true.
+
 Also:
-- List every character VISIBLE in a shot in `characters` - not only the ones who speak.
+- List every character VISIBLE in a shot in `characters` - not only the ones who speak - and \
+also list voice-over speakers.
 - Shots run in screen order and should each stand alone as a single continuous take.
 - Write the visual prompt as concrete, filmable description, not as story summary.
 """
@@ -123,7 +133,10 @@ melting into a surface, straight architectural lines bending, objects merging, a
 gaping or doubled mouth. Deliberate softness is NOT an artifact: rain or condensation on glass, a \
 figure seen through wet glass, motion blur, shallow depth of field, film grain, haze or smoke, a \
 mouth that is merely soft while speaking.
-- burned_in_text: any legible text, or a lit sign or lettering-like shape, is a failure.
+- burned_in_text: any legible text, or a lit sign or lettering-like shape, is a failure - \
+EXCEPT text the shot is explicitly meant to show, which you will be told. Intended text rendered \
+correctly scores high; intended text that is garbled or misspelled, or any other text, is a \
+failure.
 - lighting_continuity: a clear change of grade or light direction between keyframes.
 
 Use the whole scale. 0.9-1.0: no problem a viewer would notice. 0.6-0.8: minor, would pass in \
@@ -140,6 +153,7 @@ def evaluator_user_prompt(
     reference_groups: Sequence[tuple[str, int]],
     keyframe_count: int,
     characters: Sequence[str],
+    on_screen_text: str = "",
 ) -> str:
     """Say which image is which, and who the shot must show."""
     lines: list[str] = []
@@ -157,9 +171,15 @@ def evaluator_user_prompt(
         f"in time order (keyframe 1 is image {first_key})."
     )
     required = ", ".join(characters) if characters else "no named characters"
+    intended = (
+        f'\nThis shot is MEANT to show this exact text: "{on_screen_text}". That text is intended; '
+        f"judge whether it is legible and correctly spelled. Any other text is still a failure."
+        if on_screen_text.strip()
+        else "\nThis shot is meant to show no text at all."
+    )
     return (
         "\n".join(lines)
-        + f"\n\nThe shot must show: {required}.\n"
+        + f"\n\nThe shot must show: {required}.{intended}\n"
         + f"The shot was meant to show: {visual_prompt}\n\n"
         + "Write your observations first, then score all five criteria."
     )

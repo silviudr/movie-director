@@ -63,6 +63,7 @@ class GeneratorStage:
             seed=ctx.seed,
             model_id=self.model_id,
             resolved_visual_prompt=ctx.shot.visual_prompt,
+            on_screen_text=ctx.shot.on_screen_text,
             negative_prompt=self.negative_prompt,
             asset_digests=dict(ctx.asset_digests),
         )

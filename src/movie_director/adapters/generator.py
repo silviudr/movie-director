@@ -57,6 +57,7 @@ class JobDialogueLine(BaseModel):
     character: Annotated[str, Field(min_length=1)]
     text: Annotated[str, Field(min_length=1)]
     voice_clip: Path | None = None
+    voice_over: bool = False
 
 
 class JobSoundCue(BaseModel):
@@ -83,6 +84,7 @@ class GeneratorJob(BaseModel):
     sound: tuple[JobSoundCue, ...] = ()
     music: str = ""
     style: str = ""
+    on_screen_text: str = ""
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT
     reference_images: tuple[Path, ...] = ()
     output_path: Path
@@ -99,7 +101,10 @@ def build_job(
     voices = {
         asset.character: asset.path for asset in ctx.assets if asset.kind is AssetKind.VOICE_CLIP
     }
-    images = tuple(asset.path for asset in ctx.assets if asset.kind is AssetKind.REFERENCE_IMAGE)
+    # Characters first, then the setting: the model caps references, and identity matters most.
+    images = tuple(a.path for a in ctx.assets if a.kind is AssetKind.REFERENCE_IMAGE) + tuple(
+        a.path for a in ctx.assets if a.kind is AssetKind.SCENE_REFERENCE
+    )
     return GeneratorJob(
         shot_id=ctx.shot.id,
         attempt=ctx.attempt,
@@ -109,13 +114,17 @@ def build_job(
         visual_prompt=ctx.shot.visual_prompt,
         dialogue=tuple(
             JobDialogueLine(
-                character=line.character, text=line.text, voice_clip=voices.get(line.character)
+                character=line.character,
+                text=line.text,
+                voice_clip=voices.get(line.character),
+                voice_over=line.voice_over,
             )
             for line in ctx.shot.dialogue
         ),
         sound=tuple(JobSoundCue(description=cue.description) for cue in ctx.shot.sound),
         music=ctx.shot.music,
         style=ctx.shot.style,
+        on_screen_text=ctx.shot.on_screen_text,
         negative_prompt=negative_prompt if negative_prompt is not None else DEFAULT_NEGATIVE_PROMPT,
         reference_images=images,
         output_path=output_path,

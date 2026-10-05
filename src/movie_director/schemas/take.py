@@ -35,6 +35,10 @@ class Take(BaseModel):
     resolved_visual_prompt: Annotated[str, Field(min_length=1)]
     """The visual prompt exactly as sent. Caption-checked, like the shot it came from."""
 
+    on_screen_text: str = ""
+    """Intended text the shot was asked to render, if any -- recorded so a take with a title card
+    can be told apart from one that hallucinated text."""
+
     negative_prompt: str = ""
     """Suppression cues sent alongside the prompt.
 

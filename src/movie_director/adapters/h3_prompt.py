@@ -50,12 +50,29 @@ def compose_h3_prompt(job: GeneratorJob, *, language: str = "English", shot_numb
     description = [f"[Shot {shot_number}] {lead}{job.visual_prompt.strip().rstrip('.')}."]
     for line in job.dialogue:
         text = sanitise_dialogue(line.text)
+        tag = tags[line.character]
+        if line.voice_over:
+            # Heard, not seen: say so, or the model animates a visible mouth to match.
+            description.append(
+                f"An off-screen voice-over ({tag}), spoken by no one in the frame: "
+                f"<d>[{language}] {text}</d>"
+            )
+        else:
+            description.append(f"{line.character} speaks ({tag}): <d>[{language}] {text}</d>")
+    intended = job.on_screen_text.strip()
+    if intended:
+        # H3 renders text it finds written verbatim in the prompt; that is the intended use here.
+        exact = sanitise_dialogue(intended)
         description.append(
-            f"{line.character} speaks ({tags[line.character]}): <d>[{language}] {text}</d>"
+            f'The frame shows this exact text, crisp and correctly spelled: "{exact}".'
         )
     suppression = _suppression_sentence(job.negative_prompt)
     if suppression:
-        description.append(suppression)
+        description.append(
+            f"Apart from that text, {suppression[0].lower()}{suppression[1:]}"
+            if intended
+            else suppression
+        )
 
     soundscape = [cue.description.strip().rstrip(".") + "." for cue in job.sound]
     if tags:

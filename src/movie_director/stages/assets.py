@@ -19,12 +19,14 @@ __all__ = [
     "AUDIO_SUFFIXES",
     "CHARACTERS_DIRNAME",
     "IMAGE_SUFFIXES",
+    "SCENE_DIRNAME",
     "AssetLibrary",
     "AssetManagerStage",
     "AssetResolutionError",
 ]
 
 CHARACTERS_DIRNAME = "characters"
+SCENE_DIRNAME = "scene"
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 AUDIO_SUFFIXES = frozenset({".wav", ".mp3", ".flac", ".m4a", ".ogg"})
 
@@ -101,10 +103,18 @@ class AssetLibrary:
             if child.is_file() and child.suffix.lower() in suffixes
         )
 
-    def resolve(self, character: str, *, require_voice: bool) -> CharacterAssets:
-        """Find everything for `character`, or explain what is missing and what to create."""
+    def resolve(
+        self, character: str, *, require_voice: bool, require_image: bool = True
+    ) -> CharacterAssets:
+        """Find everything for `character`, or explain what is missing and what to create.
+
+        `require_image=False` is for a character who is only heard in a shot -- a voice-over has
+        no face to keep consistent.
+        """
         slug = slugify(character)
         directory = self._index().get(slug)
+        if directory is None and not require_image and not require_voice:
+            return CharacterAssets(character=character, slug=slug)
         if directory is None:
             raise AssetResolutionError(
                 character,
@@ -114,7 +124,7 @@ class AssetLibrary:
             )
 
         images = self._collect(directory, character, AssetKind.REFERENCE_IMAGE)
-        if not images:
+        if require_image and not images:
             raise AssetResolutionError(
                 character,
                 directory,
@@ -134,6 +144,26 @@ class AssetLibrary:
 
         return CharacterAssets(character=character, slug=slug, images=images, voices=voices)
 
+    def scene_references(self) -> tuple[ResolvedAsset, ...]:
+        """Images of the setting and props, from `<asset_root>/scene/`, bound to every shot.
+
+        Phase 11 real-script test: characters held their identity once referenced, but the office,
+        cabinet and teacup were described only in text and drifted between shots.
+        """
+        directory = self.root / SCENE_DIRNAME
+        if not directory.is_dir():
+            return ()
+        return tuple(
+            ResolvedAsset(
+                character="scene",
+                kind=AssetKind.SCENE_REFERENCE,
+                path=child,
+                digest=self.digest_file(child),
+            )
+            for child in sorted(directory.iterdir())
+            if child.is_file() and child.suffix.lower() in self.image_suffixes
+        )
+
 
 class AssetManagerStage:
     """Binds every character in a shot to their reference material."""
@@ -143,16 +173,33 @@ class AssetManagerStage:
     exclusive = False
     retry_entry = False
 
-    def __init__(self, library: AssetLibrary) -> None:
+    def __init__(self, library: AssetLibrary, *, require_voice_clips: bool = True) -> None:
         self.library = library
+        self.require_voice_clips = require_voice_clips
+        """When False, a speaker without a voice clip is rendered with a voice the model invents.
+        Strict by default; relaxed explicitly when the material simply does not exist."""
 
     async def run(self, ctx: ShotContext) -> ShotContext:
         """Resolve each character, requiring a voice clip only from those who speak here."""
         speakers = {line.character for line in ctx.shot.dialogue}
+        heard_only = speakers - {
+            line.character for line in ctx.shot.dialogue if not line.voice_over
+        }
         resolved: list[ResolvedAsset] = []
         for character in ctx.shot.characters:
-            found = self.library.resolve(character, require_voice=character in speakers)
+            found = self.library.resolve(
+                character,
+                require_voice=self.require_voice_clips and character in speakers,
+                # Someone only heard in voice-over needs no face, unless the picture names them.
+                require_image=not (
+                    character in heard_only
+                    and character.casefold() not in ctx.shot.visual_prompt.casefold()
+                ),
+            )
             resolved.extend(found.all_assets)
+        # Character references first: the generator caps references at nine, and identity
+        # matters more than set dressing.
+        resolved.extend(self.library.scene_references())
 
         assets = tuple(resolved)
         return ctx.with_artifacts(

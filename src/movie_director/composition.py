@@ -90,7 +90,10 @@ def build_pipeline(
         client = owned
 
     stages = (
-        AssetManagerStage(AssetLibrary(settings.paths.asset_root)),
+        AssetManagerStage(
+            AssetLibrary(settings.paths.asset_root),
+            require_voice_clips=settings.pipeline.require_voice_clips,
+        ),
         GeneratorStage(
             SubprocessRenderer(settings.generator, layout),
             layout,

@@ -155,6 +155,7 @@ class EvaluatorStage:
                     reference_groups=_group_by_character(ctx),
                     keyframe_count=len(keyframes),
                     characters=ctx.shot.characters,
+                    on_screen_text=ctx.shot.on_screen_text,
                 ),
                 images=images,
             ),

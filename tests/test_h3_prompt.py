@@ -114,3 +114,19 @@ def test_the_scene_style_leads_the_description() -> None:
 def test_no_style_adds_nothing() -> None:
     description = _sections(compose_h3_prompt(_job()))["integrated_multimodal_description"]
     assert description.startswith(f"[Shot 1] {VISUAL}.")
+
+
+def test_intended_text_is_written_verbatim_and_other_text_still_suppressed() -> None:
+    prompt = compose_h3_prompt(_job(dialogue=(), on_screen_text="THE DISCOVERY"))
+    description = _sections(prompt)["integrated_multimodal_description"]
+    assert 'exact text, crisp and correctly spelled: "THE DISCOVERY"' in description
+    assert "Apart from that text, no subtitles" in description
+
+
+def test_a_voice_over_is_marked_as_off_screen() -> None:
+    job = _job(
+        dialogue=(JobDialogueLine(character="Cael", text="Some ask to be heard.", voice_over=True),)
+    )
+    description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
+    assert "off-screen voice-over (S1), spoken by no one in the frame" in description
+    assert "Cael speaks" not in description

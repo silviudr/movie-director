@@ -271,3 +271,14 @@ def test_zero_samples_is_rejected(tmp_path: Path) -> None:
     handler, _ = _replaying("eval_pass")
     with pytest.raises(ValueError, match="samples"):
         _stage(handler, _layout(tmp_path), samples=0)
+
+
+def test_the_evaluator_is_told_which_text_is_intended() -> None:
+    from movie_director.stages.prompts import evaluator_user_prompt
+
+    with_text = evaluator_user_prompt(
+        PROMPT, reference_groups=[], keyframe_count=3, characters=(), on_screen_text="THE DISCOVERY"
+    )
+    assert 'MEANT to show this exact text: "THE DISCOVERY"' in with_text
+    without = evaluator_user_prompt(PROMPT, reference_groups=[], keyframe_count=3, characters=())
+    assert "meant to show no text at all" in without

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Final
 
 __all__ = [
+    "INTENDED_TEXT_RULES",
     "RULES",
     "CaptionSafetyRule",
     "CaptionSafetyViolation",
@@ -108,10 +109,23 @@ RULES: Final[tuple[CaptionSafetyRule, ...]] = (
 )
 
 
-def find_violations(text: str) -> list[CaptionSafetyViolation]:
+INTENDED_TEXT_RULES: Final[frozenset[str]] = frozenset(
+    {"screen-text-directive", "text-rendering-verb"}
+)
+"""Rules waived for a shot that carries explicit, intended `on_screen_text` (a title card, a sign
+the audience must read). Describing such a shot honestly means saying "title card" or "a sign
+reading". Quoted speech and speaker cues stay forbidden regardless: dialogue never belongs in the
+picture, intended text or not."""
+
+
+def find_violations(
+    text: str, *, allow: frozenset[str] = frozenset()
+) -> list[CaptionSafetyViolation]:
     """Return every rule violation in `text`, in the order the rules are defined."""
     violations: list[CaptionSafetyViolation] = []
     for rule in RULES:
+        if rule.name in allow:
+            continue
         for match in rule.pattern.finditer(text):
             violations.append(
                 CaptionSafetyViolation(
@@ -139,12 +153,12 @@ def format_violations(violations: list[CaptionSafetyViolation], *, field: str) -
     return "\n".join(lines)
 
 
-def assert_caption_safe(text: str, *, field: str) -> str:
+def assert_caption_safe(text: str, *, field: str, allow: frozenset[str] = frozenset()) -> str:
     """Return `text` unchanged, or raise `ValueError` describing every violation.
 
     Shaped to be used directly as a Pydantic field validator.
     """
-    violations = find_violations(text)
+    violations = find_violations(text, allow=allow)
     if violations:
         raise ValueError(format_violations(violations, field=field))
     return text

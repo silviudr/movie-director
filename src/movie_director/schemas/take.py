@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from movie_director.schemas.caption_safety import assert_caption_safe
+from movie_director.schemas.caption_safety import INTENDED_TEXT_RULES, assert_caption_safe
 
 __all__ = ["RenderResult", "Take"]
 
@@ -54,10 +54,15 @@ class Take(BaseModel):
 
     created_at: datetime = Field(default_factory=_utcnow)
 
-    @field_validator("resolved_visual_prompt")
-    @classmethod
-    def _prompt_is_caption_safe(cls, value: str) -> str:
-        return assert_caption_safe(value, field="resolved_visual_prompt")
+    @model_validator(mode="after")
+    def _prompt_is_caption_safe(self) -> Self:
+        # Same waiver as the Shot it came from. Found in the Three Deaths run: this record kept
+        # the strict rule, so every title card failed here, before the generator was even called.
+        allow = INTENDED_TEXT_RULES if self.on_screen_text.strip() else frozenset()
+        assert_caption_safe(
+            self.resolved_visual_prompt, field="resolved_visual_prompt", allow=allow
+        )
+        return self
 
 
 class RenderResult(BaseModel):

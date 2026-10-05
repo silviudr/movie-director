@@ -22,6 +22,7 @@ __all__ = [
     "KeyframeExtractor",
     "LoudnessMeasurement",
     "concat_clips",
+    "downscale_image",
     "extract_keyframes",
     "keyframe_fractions",
     "measure_loudness",
@@ -296,4 +297,37 @@ async def concat_clips(
             str(destination),
         ]
         await _run(reencode_argv, timeout_seconds=timeout_seconds)
+    return destination
+
+
+async def downscale_image(
+    source: Path,
+    destination: Path,
+    *,
+    ffmpeg: Path,
+    max_edge: int = 768,
+    timeout_seconds: float = 60.0,
+) -> Path:
+    """Write a copy of `source` whose longer edge is at most `max_edge`, never enlarging it.
+
+    Found in the Three Deaths run: 2752x1536 reference images cost a vision model thousands of
+    tokens each, and one evaluation request overflowed a 32k context and failed its shot.
+    """
+    await asyncio.to_thread(destination.parent.mkdir, parents=True, exist_ok=True)
+    scale = f"scale='if(gt(iw,ih),min({max_edge},iw),-2)':'if(gt(iw,ih),-2,min({max_edge},ih))'"
+    await _run(
+        [
+            str(ffmpeg),
+            "-nostdin",
+            "-y",
+            "-i",
+            str(source),
+            "-vf",
+            scale,
+            "-q:v",
+            "3",
+            str(destination),
+        ],
+        timeout_seconds=timeout_seconds,
+    )
     return destination

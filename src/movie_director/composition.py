@@ -9,12 +9,13 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from movie_director.adapters.ffmpeg import FfmpegKeyframeExtractor
+from movie_director.adapters.ffmpeg import FfmpegKeyframeExtractor, downscale_image
 from movie_director.adapters.generator import SubprocessRenderer
 from movie_director.adapters.protocols import ChatClient
 from movie_director.adapters.vllm import VllmClient
@@ -106,6 +107,7 @@ def build_pipeline(
             layout,
             threshold=settings.pipeline.evaluation_threshold,
             samples=settings.pipeline.evaluation_samples,
+            downscale=partial(downscale_image, ffmpeg=settings.paths.ffmpeg),
         ),
     )
     pipeline = Pipeline(

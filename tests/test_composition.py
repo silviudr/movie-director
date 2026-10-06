@@ -189,3 +189,29 @@ async def test_every_run_records_its_per_shot_decisions(asset_tree: Path, tmp_pa
     from movie_director.composition import summarise_run
 
     assert any("decisions:" in line for line in summarise_run(layout))
+
+
+def test_a_saved_plan_takes_this_runs_ids() -> None:
+    from movie_director.composition import rekey_scene
+    from movie_director.schemas.scene import Scene
+
+    plan = Scene.model_validate(
+        {
+            "id": "plan",
+            "title": "Cold Open",
+            "source_text": SCRIPT,
+            "shots": [
+                {
+                    "id": f"plan-shot-{i:03d}",
+                    "index": i,
+                    "visual_prompt": "A man waits by a window.",
+                    "duration_seconds": 4.0,
+                }
+                for i in range(2)
+            ],
+        }
+    )
+    scene = rekey_scene(plan, "v3")
+    assert scene.id == "v3"
+    assert [s.id for s in scene.shots] == ["v3-shot-000", "v3-shot-001"]
+    assert scene.shots[1].visual_prompt == plan.shots[1].visual_prompt

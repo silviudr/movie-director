@@ -36,6 +36,7 @@ __all__ = [
     "build_pipeline",
     "find_accepted_take",
     "plan_script",
+    "rekey_scene",
     "run_script",
     "summarise_run",
 ]
@@ -125,26 +126,36 @@ async def run_script(
     run_id: str | None = None,
     resume: bool = False,
     base_seed: int = 0,
+    plan: Scene | None = None,
     director_client: ChatClient | None = None,
     evaluator_client: ChatClient | None = None,
 ) -> RunSummary:
-    """Script text in, finished reel out."""
+    """Script text in, finished reel out.
+
+    `plan` is a breakdown already approved with `movie-director plan --json`: the Director is not
+    called, so the run films exactly the shots that were reviewed. Found on the first real script:
+    a 22-shot breakdown that had passed twice failed all three Director attempts overnight, and
+    the run died before rendering anything. A saved plan also keeps `--resume` honest, since
+    re-directing could hand the same shot ids to different shots.
+    """
     run_id = run_id or new_run_id()
     layout = RunLayout(output_root=settings.paths.output_root, run_id=run_id)
     created: list[VllmClient] = []
 
-    dclient: ChatClient | None = director_client
-    if dclient is None:
-        owned = VllmClient("director", settings.vllm.director)
-        created.append(owned)
-        dclient = owned
-
     try:
-        director = Director(
-            dclient,
-            target_duration_seconds=settings.pipeline.shot_duration_seconds,
-        )
-        scene = await director.direct(script_text, scene_id=run_id)
+        if plan is not None:
+            scene = rekey_scene(plan, run_id)
+        else:
+            dclient = director_client
+            if dclient is None:
+                owned = VllmClient("director", settings.vllm.director)
+                created.append(owned)
+                dclient = owned
+            director = Director(
+                dclient,
+                target_duration_seconds=settings.pipeline.shot_duration_seconds,
+            )
+            scene = await director.direct(script_text, scene_id=run_id)
 
         pipeline, more = build_pipeline(settings, layout, evaluator_client=evaluator_client)
         created.extend(more)
@@ -213,6 +224,18 @@ async def run_script(
     finally:
         for client in created:
             await client.aclose()
+
+
+def rekey_scene(scene: Scene, run_id: str) -> Scene:
+    """A saved plan, with its scene and shot ids renamed for this run.
+
+    `plan` names everything `plan-shot-NNN`; takes are filed by shot id, so the ids must carry the
+    run id exactly as a directed run's would.
+    """
+    shots = tuple(
+        shot.model_copy(update={"id": f"{run_id}-shot-{shot.index:03d}"}) for shot in scene.shots
+    )
+    return scene.model_copy(update={"id": run_id, "shots": shots})
 
 
 def _partition(

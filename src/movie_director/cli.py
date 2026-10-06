@@ -13,12 +13,15 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from movie_director import __version__
 from movie_director.composition import plan_script, run_script, summarise_run
 from movie_director.config.errors import ConfigurationError
 from movie_director.config.preflight import assert_ready, preflight
 from movie_director.config.settings import Settings, load_settings
 from movie_director.pipeline.errors import PipelineError
+from movie_director.schemas.scene import Scene
 from movie_director.storage import RunLayout
 
 __all__ = ["build_parser", "main"]
@@ -34,7 +37,13 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     run = sub.add_parser("run", help="break a script into shots, render, and assemble a reel")
-    run.add_argument("--script", type=Path, required=True, help="the script file to film")
+    source = run.add_mutually_exclusive_group(required=True)
+    source.add_argument("--script", type=Path, help="the script file to film")
+    source.add_argument(
+        "--plan",
+        type=Path,
+        help="a breakdown saved by `plan --json`: film exactly those shots, skip the Director",
+    )
     run.add_argument("--run-id", default=None, help="reuse or name a run directory")
     run.add_argument(
         "--resume",
@@ -62,17 +71,28 @@ def _settings(args: argparse.Namespace) -> Settings:
 
 def _cmd_run(args: argparse.Namespace) -> int:
     settings = _settings(args)
-    if not args.script.is_file():
-        print(f"error: script file {str(args.script)!r} does not exist", file=sys.stderr)
+    source: Path = args.plan or args.script
+    kind = "plan" if args.plan else "script"
+    if not source.is_file():
+        print(f"error: {kind} file {str(source)!r} does not exist", file=sys.stderr)
         return 2
+
+    plan: Scene | None = None
+    if args.plan is not None:
+        try:
+            plan = Scene.model_validate_json(args.plan.read_text())
+        except ValidationError as exc:
+            print(f"error: {str(args.plan)!r} is not a saved plan: {exc}", file=sys.stderr)
+            return 2
 
     summary = asyncio.run(
         run_script(
             settings,
-            args.script.read_text(),
+            plan.source_text if plan is not None else args.script.read_text(),
             run_id=args.run_id,
             resume=args.resume,
             base_seed=args.seed,
+            plan=plan,
         )
     )
 

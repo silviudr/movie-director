@@ -294,3 +294,36 @@ def test_style_precedes_shots_in_the_schema() -> None:
 
     properties = list(DirectorResponse.model_json_schema()["properties"])
     assert properties.index("style") < properties.index("shots")
+
+
+def test_a_name_inside_the_title_is_not_a_person_in_the_shot() -> None:
+    """Three Deaths v2: the title text bound Jonathan's face to the title card."""
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(
+        visual_prompt="Title card in silver letterpress: THREE DEATHS, ONE JONATHAN, AND ONE PIE",
+        on_screen_text="THREE DEATHS, ONE JONATHAN, AND ONE PIE",
+    )
+    assert draft.visible_characters(["JONATHAN"]) == ()
+
+
+def test_a_name_in_quotes_is_not_a_person_in_the_shot() -> None:
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(
+        # Double quotes are rejected outright as quoted speech; single quotes are allowed when the
+        # shot carries intended text, so they are the case that can actually reach this check.
+        visual_prompt="A title card in silver letterpress, 'ONE JONATHAN' glinting",
+        on_screen_text="ONE JONATHAN",
+    )
+    assert draft.visible_characters(["JONATHAN"]) == ()
+
+
+def test_a_named_person_beside_a_title_is_still_bound() -> None:
+    from movie_director.stages import DraftShot
+
+    draft = DraftShot(
+        visual_prompt="Jonathan stands beneath a card in silver letterpress",
+        on_screen_text="THE DISCOVERY",
+    )
+    assert draft.visible_characters(["JONATHAN"]) == ("JONATHAN",)

@@ -173,11 +173,18 @@ class DraftShot(BaseModel):
         """
         listed = list(self.characters)
         known = {name.casefold() for name in listed}
+        # A name written on screen is not a person in the shot. Found in the Three Deaths run: the
+        # title "THREE DEATHS, ONE JONATHAN, AND ONE PIE" bound Jonathan's face to the title card,
+        # and the evaluator scored his absence 0.0.
+        described = self.visual_prompt.casefold()
+        if self.on_screen_text.strip():
+            described = described.replace(self.on_screen_text.strip().casefold(), " ")
+        described = _QUOTED.sub(" ", described)
         for name in cast:
             folded = name.casefold()
             if folded in known:
                 continue
-            if re.search(rf"\b{re.escape(folded)}\b", self.visual_prompt.casefold()):
+            if re.search(rf"\b{re.escape(folded)}\b", described):
                 listed.append(name)
                 known.add(folded)
         return tuple(listed)
@@ -317,6 +324,7 @@ class Director:
 _SCREENPLAY_MARKER = re.compile(r"\s*\((?P<mark>[^)]*)\)\s*$")
 _HEARD_ONLY = {"V.O.", "VO", "V/O", "O.S.", "OS", "O.C.", "OC", "VOICE-OVER", "VOICEOVER"}
 _PARENTHETICAL = re.compile(r"\([^)]*\)")
+_QUOTED = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d|(?<!\w)'[^'\n]*'(?!\w)")
 
 
 def split_screenplay_name(raw: str) -> tuple[str, bool]:

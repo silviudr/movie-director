@@ -63,8 +63,12 @@ minute or two and touches no GPU time, so if it fails, just run it again.
 
 - the shot count and total length are sensible;
 - the `style` line is a look you want (avoid "letterboxed": the video model paints the bars in);
-- each shot lists the characters actually *visible* in it — a voice-over speaker is marked
-  `(V.O.)` and needs no image;
+- each shot lists the characters actually *visible* in it, and its description names every one
+  of them ("a two-shot of Jonathan and Claude", never just "a two-shot"). The video model is told
+  which reference picture is which name and how many people the frame holds, so an unnamed
+  second person comes out as a copy of the first;
+- a line spoken by someone the camera is not on — an insert of an object, a close-up of the
+  listener — is marked `(V.O.)`. It is heard off-screen and sends no face to the video model;
 - every line of dialogue is there, in script order, with the right speaker;
 - title cards carry their words in `TEXT:`, which is the only text allowed in the frame.
 

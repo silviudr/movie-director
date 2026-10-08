@@ -61,8 +61,13 @@ card, an epigraph, a sign or label it insists must be legible - put that exact t
 without the words. Any shot the script does not explicitly ask to show text has an empty \
 `on_screen_text`.
 
-VOICE-OVER. A line spoken by someone not visible in the shot - narration, a voice from \
-nowhere, (V.O.) in the script - is still a dialogue line, with `voice_over` set to true.
+VOICE-OVER AND OFF-SCREEN. A line spoken by someone not visible in the shot - narration, a \
+voice from nowhere, (V.O.) or (O.S.) in the script, or a character talking while the camera is \
+on an object or on someone else - is still a dialogue line, with `voice_over` set to true.
+
+WHO IS IN THE PICTURE. Name every visible person in visual_prompt by name, never only as \
+"he" or "a man": the name is how the picture is matched to that character's face. A two-shot or \
+over-the-shoulder shot shows two people, so it names both.
 
 Also:
 - List every character VISIBLE in a shot in `characters` - not only the ones who speak - and \
@@ -126,7 +131,9 @@ Do not invert these.
 
 WHAT EACH CRITERION MEANS:
 - character_consistency: is each required character present, and the same person as their \
-reference? A required character who is absent, or clearly a different person, is a failure.
+reference? A required character who is absent, or clearly a different person, is a failure. So \
+is a DUPLICATE - the same face on two people in one frame - and so is an extra person the shot \
+description does not call for. Count the people in every keyframe.
 - wardrobe_consistency: do garments and their colours match the reference?
 - visual_artifacts: an artifact is something LOSING ITS STRUCTURE - fingers fusing, a hand \
 melting into a surface, straight architectural lines bending, objects merging, a face sliding, a \
@@ -178,6 +185,10 @@ def evaluator_user_prompt(
     )
     seen = [name for name in characters if name not in heard_only]
     required = ", ".join(seen) if seen else "no named characters"
+    if seen:
+        # Found in the Three Deaths run: a two-shot showed Jonathan twice and passed, because
+        # nothing said how many people the frame should hold.
+        required += f" -- {len(seen)} named {'person' if len(seen) == 1 else 'people'}, each once"
     if heard_only:
         # Found in the Three Deaths run: a voice-over narrator listed as a character was demanded
         # on screen, and his absence was scored as a character-consistency failure.

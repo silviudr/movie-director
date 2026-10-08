@@ -194,3 +194,18 @@ def test_build_job_matches_each_speaker_to_their_voice_clip(tmp_path: Path) -> N
     job = build_job(ctx, model_id="m", output_path=tmp_path / "clip.mp4")
     assert job.dialogue[0].voice_clip is not None
     assert job.dialogue[0].voice_clip.name == "marlowe.wav"
+
+
+def test_build_job_records_whose_each_reference_is(tmp_path: Path) -> None:
+    """The prompt numbers references to say which face is whom, so the owners must follow the
+    images exactly -- characters first, then the setting."""
+    ctx = _context(tmp_path)
+    office = tmp_path / "office.jpg"
+    office.write_bytes(b"jpg")
+    setting = ResolvedAsset(
+        character="scene", kind=AssetKind.SCENE_REFERENCE, path=office, digest="sha256:c"
+    )
+    ctx = ctx.with_artifacts(assets=(setting, *ctx.assets))
+    job = build_job(ctx, model_id="m", output_path=tmp_path / "clip.mp4")
+    assert [p.name for p in job.reference_images] == ["marlowe.png", "office.jpg"]
+    assert job.reference_owners == ("Marlowe", "")

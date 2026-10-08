@@ -11,13 +11,31 @@ sections, and dialogue lives *inline* in the first, marked with a speaker tag an
 This is where Principle 2's separation is finally merged -- at the adapter boundary, as designed.
 Being able to wrap each line in `<d>` markers depends entirely on knowing which text is dialogue,
 which is only possible because nothing upstream ever merged it into prose.
+
+Names mean nothing to H3. It sees its references labelled `<Picture 1>`, `<Picture 2>`, ... and
+`<Audio 1>`, ... in the order they are sent, and the prompt has to use those labels to say which
+face is which character. Found in the Three Deaths run: "JONATHAN speaks" with two faces bound
+gave Jonathan's line to Claude, and a two-shot with one face bound showed that face twice.
 """
 
 from __future__ import annotations
 
-from movie_director.adapters.generator import GeneratorJob
+from typing import Final
 
-__all__ = ["compose_h3_prompt", "sanitise_dialogue", "speaker_tags"]
+from movie_director.adapters.generator import GeneratorJob, voice_references
+
+__all__ = [
+    "MAX_REF_AUDIOS",
+    "MAX_REF_IMAGES",
+    "compose_h3_prompt",
+    "picture_labels",
+    "sanitise_dialogue",
+    "speaker_tags",
+]
+
+MAX_REF_IMAGES: Final = 9
+MAX_REF_AUDIOS: Final = 3
+_COUNTS: Final = {1: "one person", 2: "two people", 3: "three people", 4: "four people"}
 
 _MARKER_CHARS = str.maketrans({"<": "", ">": ""})
 
@@ -35,6 +53,41 @@ def speaker_tags(job: GeneratorJob) -> dict[str, str]:
     return tags
 
 
+def picture_labels(job: GeneratorJob) -> tuple[dict[str, list[str]], list[str]]:
+    """`<Picture n>` labels per character, in order of first picture, and those of the setting.
+
+    Only references the model actually receives are labelled.
+    """
+    people: dict[str, list[str]] = {}
+    setting: list[str] = []
+    for number, owner in enumerate(job.reference_owners[:MAX_REF_IMAGES], start=1):
+        label = f"<Picture {number}>"
+        if owner:
+            people.setdefault(owner, []).append(label)
+        else:
+            setting.append(label)
+    return people, setting
+
+
+def _join(labels: list[str]) -> str:
+    return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + f" and {labels[-1]}"
+
+
+def _casting(people: dict[str, list[str]], setting: list[str]) -> list[str]:
+    """Who each face is, how many people the frame holds, and where it is."""
+    sentences = [
+        f"{name} is the person shown in {_join(labels)}." for name, labels in people.items()
+    ]
+    if people:
+        names = list(people)
+        count = _COUNTS.get(len(names), f"{len(names)} people")
+        who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
+        sentences.append(f"The frame holds exactly {count}: {who}, each appearing once.")
+    if setting:
+        sentences.append(f"The setting is the place shown in {_join(setting)}.")
+    return sentences
+
+
 def _suppression_sentence(negative_prompt: str) -> str:
     """The turbo sampler has no negative input, so suppression is stated in the positive prompt."""
     terms = ", ".join(t.strip() for t in negative_prompt.split(",") if t.strip())
@@ -44,21 +97,34 @@ def _suppression_sentence(negative_prompt: str) -> str:
 def compose_h3_prompt(job: GeneratorJob, *, language: str = "English", shot_number: int = 1) -> str:
     """Render a job as H3's three-section prompt."""
     tags = speaker_tags(job)
+    people, setting = picture_labels(job)
+    audio = {
+        character: f"<Audio {number}>"
+        for number, (character, _) in enumerate(voice_references(job)[:MAX_REF_AUDIOS], start=1)
+    }
     # The scene-wide style leads every shot, so consecutive shots share a look (Phase 11 found
     # letterboxing and colour grade drifting between shots when nothing carried it).
     lead = f"{job.style.strip().rstrip('.')}. " if job.style.strip() else ""
-    description = [f"[Shot {shot_number}] {lead}{job.visual_prompt.strip().rstrip('.')}."]
+    opening = " ".join([*_casting(people, setting), job.visual_prompt.strip().rstrip(".") + "."])
+    description = [f"[Shot {shot_number}] {lead}{opening}"]
     for line in job.dialogue:
         text = sanitise_dialogue(line.text)
         tag = tags[line.character]
+        voice = f", in the voice from {audio[line.character]}" if line.character in audio else ""
         if line.voice_over:
             # Heard, not seen: say so, or the model animates a visible mouth to match.
             description.append(
-                f"An off-screen voice-over ({tag}), spoken by no one in the frame: "
+                f"An off-screen voice{voice} ({tag}), spoken by no one in the frame, says: "
+                f"<d>[{language}] {text}</d>"
+            )
+        elif line.character in people:
+            face = _join(people[line.character])
+            description.append(
+                f"{line.character}, the person from {face}{voice} ({tag}), says: "
                 f"<d>[{language}] {text}</d>"
             )
         else:
-            description.append(f"{line.character} speaks ({tag}): <d>[{language}] {text}</d>")
+            description.append(f"{line.character}{voice} ({tag}) says: <d>[{language}] {text}</d>")
     intended = job.on_screen_text.strip()
     if intended:
         # H3 renders text it finds written verbatim in the prompt; that is the intended use here.

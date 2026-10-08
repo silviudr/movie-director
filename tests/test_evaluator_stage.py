@@ -224,7 +224,7 @@ def test_the_user_prompt_names_who_must_appear_and_which_image_is_whose() -> Non
     assert "Images 1-2: reference for Marlowe." in text
     assert "Image 3: reference for Vivian." in text
     assert "Images 4-6: keyframes" in text
-    assert "The shot must show: Marlowe, Vivian." in text
+    assert "The shot must show: Marlowe, Vivian -- 2 named people, each once." in text
 
 
 def test_the_rubric_uses_a_severity_scale_not_caps() -> None:
@@ -296,3 +296,11 @@ def test_a_voice_over_speaker_is_not_demanded_on_screen() -> None:
 
 def test_scripted_changes_are_not_continuity_failures() -> None:
     assert "Changes the shot description asks for are never failures" in EVALUATOR_SYSTEM_PROMPT
+
+
+def test_the_judge_is_told_to_count_people_and_reject_duplicates() -> None:
+    """The v3 two-shot showed Jonathan twice and was kept."""
+    from movie_director.stages.prompts import EVALUATOR_SYSTEM_PROMPT
+
+    assert "DUPLICATE" in EVALUATOR_SYSTEM_PROMPT
+    assert "Count the people" in EVALUATOR_SYSTEM_PROMPT

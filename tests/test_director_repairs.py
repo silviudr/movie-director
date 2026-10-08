@@ -115,3 +115,29 @@ def test_a_moved_line_is_detected() -> None:
     ]
     assert out_of_order_dialogue(script, spoken) == [script[1]], "Jonathan's line moved earlier"
     assert out_of_order_dialogue(script, [text for _, text in script]) == []
+
+
+def test_a_speaker_the_picture_never_names_is_heard_off_screen() -> None:
+    """The real v3 shot 011: an insert of folders while Jonathan asks his question. Every take was
+    rejected for not showing him."""
+    draft = DraftShot.model_validate(
+        {
+            "visual_prompt": "Insert shots: Color-coded folders with tabs. Slow lateral track.",
+            "characters": ["JONATHAN"],
+            "dialogue": [{"character": "JONATHAN", "text": "What is all that?"}],
+        }
+    )
+    shot = draft.to_shot(shot_id="s", index=0, default_duration=8.0)
+    assert shot.dialogue[0].voice_over is True
+
+
+def test_a_speaker_the_picture_names_stays_on_screen() -> None:
+    draft = DraftShot.model_validate(
+        {
+            "visual_prompt": "Two-shot over Jonathan's shoulder, settling on Claude.",
+            "characters": ["JONATHAN", "CLAUDE"],
+            "dialogue": [{"character": "JONATHAN", "text": "How long have you been here?"}],
+        }
+    )
+    shot = draft.to_shot(shot_id="s", index=0, default_duration=8.0)
+    assert shot.dialogue[0].voice_over is False

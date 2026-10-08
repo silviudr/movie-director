@@ -23,8 +23,8 @@ from typing import Any, Final
 
 import httpx
 
-from movie_director.adapters.generator import GeneratorJob
-from movie_director.adapters.h3_prompt import compose_h3_prompt
+from movie_director.adapters.generator import GeneratorJob, voice_references
+from movie_director.adapters.h3_prompt import MAX_REF_AUDIOS, MAX_REF_IMAGES, compose_h3_prompt
 
 __all__ = [
     "EXIT_BAD_JOB",
@@ -46,8 +46,6 @@ EXIT_EXECUTION_FAILED: Final = 4
 EXIT_TIMEOUT: Final = 5
 
 FPS: Final = 24
-MAX_REF_IMAGES: Final = 9
-MAX_REF_AUDIOS: Final = 3
 # Node ids in the shipped template. Changing the template means changing these.
 PROMPT_NODE, NOISE_NODE, SAVE_NODE = "6", "9", "15"
 UNET_NODE, LORA_NODE, SCHEDULER_NODE, GUIDER_NODE = "1", "2", "8", "10"
@@ -149,11 +147,8 @@ def render(
         _upload(client, p, f"{prefix}-ref{i}{p.suffix}") for i, p in enumerate(job.reference_images)
     ]
     voices = [
-        _upload(client, line.voice_clip, f"{prefix}-voice{i}{line.voice_clip.suffix}")
-        for i, line in enumerate(
-            {line.character: line for line in job.dialogue if line.voice_clip}.values()
-        )
-        if line.voice_clip is not None
+        _upload(client, clip, f"{prefix}-voice{i}{clip.suffix}")
+        for i, (_, clip) in enumerate(voice_references(job))
     ]
 
     workflow = build_workflow(

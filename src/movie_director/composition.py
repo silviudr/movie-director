@@ -29,7 +29,7 @@ from movie_director.stages.director import Director
 from movie_director.stages.evaluator import EvaluatorStage
 from movie_director.stages.generator import GeneratorStage
 from movie_director.stages.post import AcceptedClip, PostProduction
-from movie_director.storage import RunLayout, new_run_id
+from movie_director.storage import KEPT_NAME, RunLayout, new_run_id
 
 __all__ = [
     "RunSummary",
@@ -74,6 +74,10 @@ def find_accepted_take(layout: RunLayout, shot_id: str) -> tuple[int, Path] | No
         clip = take_dir / "clip.mp4"
         if not verdict.is_file() or not clip.is_file():
             continue
+        # A take kept as the best of N failed its own verdict. Without this marker, resume
+        # re-rendered all seven such shots of the Three Deaths run.
+        if (take_dir / KEPT_NAME).is_file():
+            return int(take_dir.name), clip
         with contextlib.suppress(ValueError):
             if EvaluationReport.model_validate_json(verdict.read_text()).passed:
                 return int(take_dir.name), clip
@@ -186,6 +190,9 @@ async def run_script(
                     "seed": ctx.seed,
                     "detail": detail,
                 }
+                if outcome == "best_of_n":
+                    kept = layout.kept_path(ctx.shot.id, ctx.seed)
+                    kept.write_text(json.dumps({"detail": detail}, indent=2))
             for ctx in report.accepted:
                 accepted.append(ctx.shot.id)
                 if ctx.render is not None:

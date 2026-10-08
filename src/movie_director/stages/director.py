@@ -173,6 +173,17 @@ class DraftShot(BaseModel):
         """
         listed = list(self.characters)
         known = {name.casefold() for name in listed}
+        for name in cast:
+            folded = name.casefold()
+            if folded in known:
+                continue
+            if self.shows(name):
+                listed.append(name)
+                known.add(folded)
+        return tuple(listed)
+
+    def shows(self, name: str) -> bool:
+        """Whether the visual prompt names this person as someone in the picture."""
         # A name written on screen is not a person in the shot. Found in the Three Deaths run: the
         # title "THREE DEATHS, ONE JONATHAN, AND ONE PIE" bound Jonathan's face to the title card,
         # and the evaluator scored his absence 0.0.
@@ -180,18 +191,22 @@ class DraftShot(BaseModel):
         if self.on_screen_text.strip():
             described = described.replace(self.on_screen_text.strip().casefold(), " ")
         described = _QUOTED.sub(" ", described)
-        for name in cast:
-            folded = name.casefold()
-            if folded in known:
-                continue
-            if re.search(rf"\b{re.escape(folded)}\b", described):
-                listed.append(name)
-                known.add(folded)
-        return tuple(listed)
+        return re.search(rf"\b{re.escape(name.casefold())}\b", described) is not None
 
     def as_dialogue_lines(self) -> tuple[DialogueLine, ...]:
+        """The lines, with a speaker the picture never names marked as heard off-screen.
+
+        Found in the Three Deaths run: insert shots of folders and of forms being stamped carried
+        a line from a character the camera was not on. The speaker was bound as someone to show,
+        so every take was rejected for leaving them out -- and the take that did squeeze them in
+        was wrong. A speaker the visual prompt does not name is heard, not seen.
+        """
         return tuple(
-            DialogueLine(character=d.character, text=d.text, voice_over=d.voice_over)
+            DialogueLine(
+                character=d.character,
+                text=d.text,
+                voice_over=d.voice_over or not self.shows(d.character),
+            )
             for d in self.dialogue
         )
 

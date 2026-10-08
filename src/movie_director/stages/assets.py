@@ -187,16 +187,21 @@ class AssetManagerStage:
         }
         resolved: list[ResolvedAsset] = []
         for character in ctx.shot.characters:
+            # Someone only heard needs no face, unless the picture names them.
+            unseen = (
+                character in heard_only
+                and character.casefold() not in ctx.shot.visual_prompt.casefold()
+            )
             found = self.library.resolve(
                 character,
                 require_voice=self.require_voice_clips and character in speakers,
-                # Someone only heard in voice-over needs no face, unless the picture names them.
-                require_image=not (
-                    character in heard_only
-                    and character.casefold() not in ctx.shot.visual_prompt.casefold()
-                ),
+                require_image=not unseen,
             )
-            resolved.extend(found.all_assets)
+            # And gets none: a face sent to the video model is a face it puts in the frame. Found
+            # in the Three Deaths run, where an insert shot of folders kept growing Jonathan.
+            resolved.extend(
+                a for a in found.all_assets if not (unseen and a.kind is AssetKind.REFERENCE_IMAGE)
+            )
         # Character references first: the generator caps references at nine, and identity
         # matters more than set dressing.
         resolved.extend(self.library.scene_references())

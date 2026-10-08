@@ -3,6 +3,9 @@
 import re
 from pathlib import Path
 
+import pydantic
+import pytest
+
 from movie_director.adapters.generator import GeneratorJob, JobDialogueLine, JobSoundCue
 from movie_director.adapters.h3_prompt import compose_h3_prompt, sanitise_dialogue, speaker_tags
 
@@ -128,5 +131,65 @@ def test_a_voice_over_is_marked_as_off_screen() -> None:
         dialogue=(JobDialogueLine(character="Cael", text="Some ask to be heard.", voice_over=True),)
     )
     description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
-    assert "off-screen voice-over (S1), spoken by no one in the frame" in description
+    assert "off-screen voice (S1), spoken by no one in the frame" in description
     assert "Cael speaks" not in description
+
+
+def _cast_job(**overrides: object) -> GeneratorJob:
+    """The real v3 shot 003: Jonathan asks, Claude pours tea, the office behind them."""
+    base: dict[str, object] = {
+        "visual_prompt": "Over Jonathan's shoulder, settling on Claude pouring tea",
+        "dialogue": (
+            JobDialogueLine(character="JONATHAN", text="How long have you been... whatever?"),
+        ),
+        "reference_images": (Path("jonathan.jpg"), Path("claude.jpg"), Path("office.jpg")),
+        "reference_owners": ("JONATHAN", "CLAUDE", ""),
+    }
+    return _job(**(base | overrides))
+
+
+def test_each_face_is_bound_to_its_name_by_picture_number() -> None:
+    """Names mean nothing to H3: "JONATHAN speaks" with two faces gave his line to Claude."""
+    description = _sections(compose_h3_prompt(_cast_job()))["integrated_multimodal_description"]
+    assert "JONATHAN is the person shown in <Picture 1>." in description
+    assert "CLAUDE is the person shown in <Picture 2>." in description
+    assert "The setting is the place shown in <Picture 3>." in description
+    assert "JONATHAN, the person from <Picture 1> (S1), says: <d>" in description
+
+
+def test_the_frame_is_told_how_many_people_it_holds() -> None:
+    """A two-shot with one face bound showed that face twice."""
+    description = _sections(compose_h3_prompt(_cast_job()))["integrated_multimodal_description"]
+    assert "exactly two people: JONATHAN and CLAUDE, each appearing once" in description
+
+    alone = _cast_job(reference_images=(Path("jonathan.jpg"),), reference_owners=("JONATHAN",))
+    single = _sections(compose_h3_prompt(alone))["integrated_multimodal_description"]
+    assert "exactly one person: JONATHAN, each appearing once" in single
+
+
+def test_a_voice_clip_is_bound_by_audio_number() -> None:
+    job = _cast_job(
+        dialogue=(
+            JobDialogueLine(character="JONATHAN", text="Who are you?"),
+            JobDialogueLine(
+                character="CAEL",
+                text="Some ask to be heard.",
+                voice_clip=Path("cael.wav"),
+                voice_over=True,
+            ),
+        )
+    )
+    description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
+    assert "An off-screen voice, in the voice from <Audio 1> (S2), spoken by no one" in description
+
+
+def test_a_job_without_owners_still_composes() -> None:
+    """A job.json written before owners existed: no casting, speakers stay on screen."""
+    description = _sections(compose_h3_prompt(_job()))["integrated_multimodal_description"]
+    assert "<Picture" not in description
+    assert "Marlowe (S1) says: <d>[English] You never called me back.</d>" in description
+
+
+def test_owners_must_match_the_images() -> None:
+    with pytest.raises(pydantic.ValidationError, match="reference_owners"):
+        _cast_job(reference_owners=("JONATHAN",))

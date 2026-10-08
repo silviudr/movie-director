@@ -215,3 +215,37 @@ def test_a_saved_plan_takes_this_runs_ids() -> None:
     assert scene.id == "v3"
     assert [s.id for s in scene.shots] == ["v3-shot-000", "v3-shot-001"]
     assert scene.shots[1].visual_prompt == plan.shots[1].visual_prompt
+
+
+@pytest.mark.asyncio
+async def test_resume_keeps_a_take_accepted_as_the_best_of_n(
+    asset_tree: Path, tmp_path: Path
+) -> None:
+    """A best-of-N take failed its own verdict, so resume used to render the shot again."""
+    settings = _settings(asset_tree, tmp_path)
+    settings = settings.model_copy(
+        update={"pipeline": settings.pipeline.model_copy(update={"accept_best_floor": 0.3})}
+    )
+
+    evaluations: list[int] = []
+
+    async def run(*, resume: bool) -> RunSummary:
+        director, _ = _client("director", "director_valid")
+        evaluator, seen = _client("evaluator", "eval_drift")
+        summary = await run_script(
+            settings,
+            SCRIPT,
+            run_id="run-best",
+            resume=resume,
+            director_client=director,
+            evaluator_client=evaluator,
+        )
+        evaluations.append(len(seen))
+        return summary
+
+    first = await run(resume=False)
+    assert len(first.accepted) == 2, "both shots kept as the best of their rejected takes"
+
+    second = await run(resume=True)
+    assert len(second.resumed) == 2
+    assert evaluations[-1] == 0, "nothing was rendered or judged again"

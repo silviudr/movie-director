@@ -165,6 +165,10 @@ class FfmpegKeyframeExtractor:
         )
 
 
+REEL_AUDIO_ARGS = ("-ar", "48000", "-ac", "2", "-c:a", "aac", "-b:a", "192k")
+"""One audio format for every normalised clip, so they can be stream-copied into one reel."""
+
+
 class LoudnessMeasurement(BaseModel):
     """What the first `loudnorm` pass measured, fed into the second."""
 
@@ -224,7 +228,15 @@ async def normalise_loudness(
     target_lra: float = 11.0,
     timeout_seconds: float = 120.0,
 ) -> Path:
-    """Second pass, applying the measured values so shot-to-shot levels actually match."""
+    """Second pass, applying the measured values so shot-to-shot levels actually match.
+
+    The audio format is pinned, and the audio is padded or cut to the video's length. Both are
+    needed by the stream-copy concat that follows. loudnorm resamples internally, so with no fixed
+    rate, clips from one model came out at 96 kHz or 32 kHz. Copied into one stream, they gave a
+    reel whose AAC most players reject ("scalefactor bands ... exceeds limit") from the first
+    32 kHz clip on. Each clip's audio also ran up to 0.1 s past its video, which added up to
+    audible drift across 19 clips. Found on the first real reel.
+    """
     await asyncio.to_thread(destination.parent.mkdir, parents=True, exist_ok=True)
     filt = (
         f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}"
@@ -234,9 +246,21 @@ async def normalise_loudness(
         f":measured_thresh={measurement.input_thresh}"
         f":offset={measurement.target_offset}"
         f":linear=true:print_format=summary"
+        ",apad"
     )
     await _run(
-        [str(ffmpeg), "-nostdin", "-y", "-i", str(clip), "-af", filt, str(destination)],
+        [
+            str(ffmpeg),
+            "-nostdin",
+            "-y",
+            "-i",
+            str(clip),
+            "-af",
+            filt,
+            *REEL_AUDIO_ARGS,
+            "-shortest",
+            str(destination),
+        ],
         timeout_seconds=timeout_seconds,
     )
     return destination

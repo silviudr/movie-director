@@ -1,5 +1,6 @@
 """Loudness normalisation and stitching."""
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,36 @@ async def test_correction_uses_the_measured_values(tmp_path: Path) -> None:
         clip, tmp_path / "norm.mp4", ffmpeg=FAKE_FFMPEG, measurement=measurement
     )
     assert out.read_bytes() == b"NORM:audio"
+
+
+@pytest.mark.asyncio
+async def test_correction_pins_one_audio_format_and_the_video_length(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Clips are stream-copied into the reel, so every clip must share an audio format, and no
+    clip's audio may outlast its video. The first real reel had 96 kHz and 32 kHz clips mixed
+    in one AAC stream, and drifted out of sync."""
+    recorded: list[tuple[str, ...]] = []
+    original = asyncio.create_subprocess_exec
+
+    async def capturing(*args: str, **kwargs: object) -> asyncio.subprocess.Process:
+        recorded.append(tuple(args))
+        return await original(*args, **kwargs)  # type: ignore[arg-type]
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"audio")
+    measurement = await measure_loudness(clip, ffmpeg=FAKE_FFMPEG)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capturing)
+    await normalise_loudness(
+        clip, tmp_path / "norm.mp4", ffmpeg=FAKE_FFMPEG, measurement=measurement
+    )
+
+    (argv,) = recorded
+    joined = " ".join(argv)
+    assert "-ar 48000" in joined
+    assert "-c:a aac" in joined
+    assert "-shortest" in argv
+    assert argv[argv.index("-af") + 1].endswith(",apad")
 
 
 @pytest.mark.asyncio

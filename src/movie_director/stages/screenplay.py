@@ -108,3 +108,26 @@ def out_of_order_dialogue(
         elif any(matches(i) for i in range(latest)):
             moved.append((speaker, line))
     return moved
+
+
+def repeated_dialogue(script_lines: Iterable[ScriptLine], spoken: Iterable[str]) -> list[str]:
+    """Spoken lines the breakdown says more often than the script does.
+
+    Found planning Episode 1: the Director spoke two of Jonathan's voice-over lines in one shot
+    and again, word for word, in a later one. A line the script itself repeats ("I know.") may be
+    spoken as often as the script says it.
+    """
+    allowed: dict[tuple[str, ...], int] = {}
+    for _, line in script_lines:
+        key = tuple(_words(line))
+        allowed[key] = allowed.get(key, 0) + 1
+    said: dict[tuple[str, ...], int] = {}
+    repeated: list[str] = []
+    for text in spoken:
+        key = tuple(_words(text))
+        if not key:
+            continue
+        said[key] = said.get(key, 0) + 1
+        if key in allowed and said[key] == allowed[key] + 1:
+            repeated.append(text)
+    return repeated

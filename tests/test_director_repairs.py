@@ -66,16 +66,18 @@ def test_delivery_notes_are_not_spoken() -> None:
     assert draft.dialogue[0].text == "That depends entirely on you."
 
 
-def test_a_line_that_is_only_a_parenthetical_is_kept_rather_than_emptied() -> None:
+@pytest.mark.parametrize("text", ["(beat)", "...", " — "])
+def test_a_line_with_no_words_is_not_dialogue(text: str) -> None:
+    """Episode 1 part 8 planned "Jonathan: ..." for a silent beat; H3 would voice it."""
     assert strip_parentheticals("(beat)") == ""
     draft = DraftShot.model_validate(
         {
             "visual_prompt": "Close on Claude",
             "characters": ["Claude"],
-            "dialogue": [{"character": "Claude", "text": "(beat)"}],
+            "dialogue": [{"character": "Claude", "text": text}],
         }
     )
-    assert draft.dialogue[0].text == "(beat)", "never produce an empty line; leave it visible"
+    assert draft.dialogue == ()
 
 
 def test_wrapping_quotes_are_punctuation_not_text() -> None:
@@ -165,3 +167,50 @@ def test_a_moved_line_is_still_caught_after_the_fix() -> None:
     ]
     spoken = [script[1][1], script[0][1]]
     assert out_of_order_dialogue(script, spoken) == [script[1]]
+
+
+def test_an_overfull_shot_is_split_into_takes_that_fit() -> None:
+    """Episode 1 part 4: five lines, about seventy words, in one 15-second shot."""
+    from movie_director.schemas.shot import DialogueLine, Shot
+    from movie_director.stages.director import split_overfull_shots
+
+    lines = tuple(
+        DialogueLine(character="DEEA", text=" ".join(["word"] * 20) + f" {n}.") for n in range(4)
+    )
+    shot = Shot(
+        id="p-shot-000",
+        index=0,
+        visual_prompt="Deea in a corridor",
+        dialogue=lines,
+        characters=("DEEA",),
+        on_screen_text="",
+        duration_seconds=15.0,
+    )
+    after = Shot(
+        id="p-shot-001", index=1, visual_prompt="A notice board", characters=(), duration_seconds=4
+    )
+    split = split_overfull_shots([shot, after], scene_id="p", default_duration=8.0)
+    assert [s.id for s in split] == [
+        "p-shot-000",
+        "p-shot-001",
+        "p-shot-002",
+        "p-shot-003",
+        "p-shot-004",
+    ]
+    assert [len(s.dialogue) for s in split[:4]] == [1, 1, 1, 1]
+    assert all(len(" ".join(d.text for d in s.dialogue).split()) <= 35 for s in split)
+    assert split[1].visual_prompt.startswith("Continuing the same moment")
+    assert split[-1].visual_prompt == "A notice board"
+
+
+def test_a_line_spoken_twice_is_reported_unless_the_script_repeats_it() -> None:
+    from movie_director.stages.screenplay import repeated_dialogue
+
+    script = [
+        ("DEEA", "I know."),
+        ("CAEL", "This is..."),
+        ("DEEA", "I know."),
+        ("JONATHAN", "With such hands..."),
+    ]
+    spoken = ["I know.", "This is...", "I know.", "With such hands...", "With such hands..."]
+    assert repeated_dialogue(script, spoken) == ["With such hands..."]

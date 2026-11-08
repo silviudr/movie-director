@@ -45,6 +45,7 @@ from movie_director.stages.screenplay import (
     extract_dialogue,
     missing_dialogue,
     out_of_order_dialogue,
+    repeated_dialogue,
 )
 
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "DraftDialogueLine",
     "DraftShot",
     "DraftSoundCue",
+    "split_overfull_shots",
 ]
 
 NonEmptyStr = Annotated[str, Field(min_length=1)]
@@ -151,6 +153,10 @@ class DraftShot(BaseModel):
             if listed == name and name not in characters:
                 characters.append(name)
             text = strip_parentheticals(str(fields.get("text", "")))
+            if not re.search(r"\w", text):
+                # Found planning Episode 1: "Jonathan: ..." for a beat of silence. A line with no
+                # words is not dialogue, and H3 would voice the dots as a sound.
+                continue
             repaired.append(
                 {
                     **fields,
@@ -299,6 +305,13 @@ class Director:
                     "must appear in the `dialogue` of the shot where it is spoken, attributed to "
                     f"its speaker. Missing:\n{listed}\nKeep the spoken words out of visual_prompt."
                 )
+            repeated = repeated_dialogue(script_lines, spoken)
+            if repeated:
+                listed = "\n".join(f'  - "{line}"' for line in repeated)
+                return (
+                    "The breakdown speaks some lines more often than the script does. Each line "
+                    f"belongs to exactly one shot. Spoken again:\n{listed}"
+                )
             moved = out_of_order_dialogue(script_lines, spoken)
             if moved:
                 listed = "\n".join(f'  - {speaker}: "{line}"' for speaker, line in moved)
@@ -332,6 +345,9 @@ class Director:
                 cast=cast,
             )
             for index, draft in enumerate(response.shots)
+        )
+        shots = split_overfull_shots(
+            shots, scene_id=scene_id, default_duration=self.target_duration_seconds
         )
         return Scene(id=scene_id, title=response.title, source_text=source_text, shots=shots)
 
@@ -392,3 +408,52 @@ def fit_duration(planned: float, *, words: int) -> float:
     """
     needed = words / SPEECH_WORDS_PER_SECOND + 1.0 if words else 0.0
     return min(max(planned, needed), max(planned, MAX_RENDER_SECONDS))
+
+
+_WORDS_PER_TAKE = int((MAX_RENDER_SECONDS - 1.0) * SPEECH_WORDS_PER_SECOND)
+_CONTINUED = "Continuing the same moment, from a slightly different angle: "
+
+
+def split_overfull_shots(
+    shots: Sequence[Shot], *, scene_id: str, default_duration: float
+) -> tuple[Shot, ...]:
+    """Repair, don't reject: give dialogue that cannot be spoken in one take more takes.
+
+    Found planning Episode 1: the Director packed five lines, about seventy words, into one
+    15-second shot -- nearly thirty seconds of speech that H3 would have rushed or cut. Lines are
+    packed, in order, into consecutive shots of at most one take's worth of words; a single line
+    longer than that keeps a shot of its own. Shots are renumbered afterwards.
+    """
+    out: list[Shot] = []
+    for shot in shots:
+        chunks: list[list[DialogueLine]] = []
+        count = 0
+        for line in shot.dialogue:
+            words = len(line.text.split())
+            if chunks and count + words <= _WORDS_PER_TAKE:
+                chunks[-1].append(line)
+                count += words
+            else:
+                chunks.append([line])
+                count = words
+        if len(chunks) <= 1:
+            out.append(shot)
+            continue
+        for part, lines in enumerate(chunks):
+            words = sum(len(line.text.split()) for line in lines)
+            out.append(
+                shot.model_copy(
+                    update={
+                        "visual_prompt": shot.visual_prompt
+                        if part == 0
+                        else _CONTINUED + shot.visual_prompt,
+                        "dialogue": tuple(lines),
+                        "on_screen_text": shot.on_screen_text if part == 0 else "",
+                        "duration_seconds": fit_duration(default_duration, words=words),
+                    }
+                )
+            )
+    return tuple(
+        shot.model_copy(update={"index": index, "id": f"{scene_id}-shot-{index:03d}"})
+        for index, shot in enumerate(out)
+    )

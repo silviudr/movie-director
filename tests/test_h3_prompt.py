@@ -193,3 +193,14 @@ def test_a_job_without_owners_still_composes() -> None:
 def test_owners_must_match_the_images() -> None:
     with pytest.raises(pydantic.ValidationError, match="reference_owners"):
         _cast_job(reference_owners=("JONATHAN",))
+
+
+def test_a_mirror_shot_does_not_forbid_the_reflection() -> None:
+    """Episode 1 is full of Jonathan and his reflection; "each appearing once" would fight it."""
+    job = _cast_job(
+        visual_prompt="Jonathan studies his reflection in the elevator mirror",
+        reference_images=(Path("jonathan.jpg"),),
+        reference_owners=("JONATHAN",),
+    )
+    description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
+    assert "each appearing once in person; reflections do not count" in description

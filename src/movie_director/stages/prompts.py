@@ -133,7 +133,8 @@ WHAT EACH CRITERION MEANS:
 - character_consistency: is each required character present, and the same person as their \
 reference? A required character who is absent, or clearly a different person, is a failure. So \
 is a DUPLICATE - the same face on two people in one frame - and so is an extra person the shot \
-description does not call for. Count the people in every keyframe.
+description does not call for. Count the people in every keyframe. A reflection in a mirror or \
+glass that the shot description calls for is not a duplicate.
 - wardrobe_consistency: do garments and their colours match the reference?
 - visual_artifacts: an artifact is something LOSING ITS STRUCTURE - fingers fusing, a hand \
 melting into a surface, straight architectural lines bending, objects merging, a face sliding, a \

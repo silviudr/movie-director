@@ -20,6 +20,7 @@ gave Jonathan's line to Claude, and a two-shot with one face bound showed that f
 
 from __future__ import annotations
 
+import re
 from typing import Final
 
 from movie_director.adapters.generator import GeneratorJob, voice_references
@@ -73,8 +74,17 @@ def _join(labels: list[str]) -> str:
     return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + f" and {labels[-1]}"
 
 
-def _casting(people: dict[str, list[str]], setting: list[str]) -> list[str]:
-    """Who each face is, how many people the frame holds, and where it is."""
+_REFLECTION = re.compile(r"\b(mirror|reflection|reflected)", re.IGNORECASE)
+
+
+def _casting(
+    people: dict[str, list[str]], setting: list[str], *, reflections: bool = False
+) -> list[str]:
+    """Who each face is, how many people the frame holds, and where it is.
+
+    A mirror shot shows its person twice on purpose, so the count says reflections are exempt
+    rather than telling the model to avoid the very image the shot is about.
+    """
     sentences = [
         f"{name} is the person shown in {_join(labels)}." for name, labels in people.items()
     ]
@@ -82,7 +92,12 @@ def _casting(people: dict[str, list[str]], setting: list[str]) -> list[str]:
         names = list(people)
         count = _COUNTS.get(len(names), f"{len(names)} people")
         who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
-        sentences.append(f"The frame holds exactly {count}: {who}, each appearing once.")
+        once = (
+            "each appearing once in person; reflections do not count"
+            if reflections
+            else ("each appearing once")
+        )
+        sentences.append(f"The frame holds exactly {count}: {who}, {once}.")
     if setting:
         sentences.append(f"The setting is the place shown in {_join(setting)}.")
     return sentences
@@ -105,7 +120,8 @@ def compose_h3_prompt(job: GeneratorJob, *, language: str = "English", shot_numb
     # The scene-wide style leads every shot, so consecutive shots share a look (Phase 11 found
     # letterboxing and colour grade drifting between shots when nothing carried it).
     lead = f"{job.style.strip().rstrip('.')}. " if job.style.strip() else ""
-    opening = " ".join([*_casting(people, setting), job.visual_prompt.strip().rstrip(".") + "."])
+    casting = _casting(people, setting, reflections=bool(_REFLECTION.search(job.visual_prompt)))
+    opening = " ".join([*casting, job.visual_prompt.strip().rstrip(".") + "."])
     description = [f"[Shot {shot_number}] {lead}{opening}"]
     for line in job.dialogue:
         text = sanitise_dialogue(line.text)

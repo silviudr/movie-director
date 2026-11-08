@@ -209,3 +209,21 @@ def test_build_job_records_whose_each_reference_is(tmp_path: Path) -> None:
     job = build_job(ctx, model_id="m", output_path=tmp_path / "clip.mp4")
     assert [p.name for p in job.reference_images] == ["marlowe.png", "office.jpg"]
     assert job.reference_owners == ("Marlowe", "")
+
+
+def test_every_character_gets_a_reference_slot_before_anyone_gets_a_second(tmp_path: Path) -> None:
+    """With the model capped at nine pictures, one character with many images could leave
+    another with no face -- and the prompt would count one person in a two-person shot."""
+    ctx = _context(tmp_path)
+
+    def image(owner: str, n: int) -> ResolvedAsset:
+        path = tmp_path / f"{owner}-{n}.png"
+        path.write_bytes(b"png")
+        return ResolvedAsset(
+            character=owner, kind=AssetKind.REFERENCE_IMAGE, path=path, digest=f"sha256:{owner}{n}"
+        )
+
+    many = tuple(image("Marlowe", n) for n in range(9))
+    ctx = ctx.with_artifacts(assets=(*many, image("Vivian", 0)))
+    job = build_job(ctx, model_id="m", output_path=tmp_path / "clip.mp4")
+    assert job.reference_owners[:2] == ("Marlowe", "Vivian")

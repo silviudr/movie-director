@@ -244,7 +244,12 @@ def _median_report(
 
 
 def _heard_only(ctx: ShotContext) -> tuple[str, ...]:
-    """Speakers whose every line in this shot is a voice-over: nobody should see them."""
+    """Speakers whose every line is a voice-over and whose face was not sent: nobody should see
+    them. Someone shown silently while their inner monologue plays -- Jonathan in the elevator --
+    is still required on screen."""
     speakers = {line.character for line in ctx.shot.dialogue}
     on_screen = {line.character for line in ctx.shot.dialogue if not line.voice_over}
+    on_screen.update(
+        asset.character for asset in ctx.assets if asset.kind is AssetKind.REFERENCE_IMAGE
+    )
     return tuple(sorted(speakers - on_screen))

@@ -13,7 +13,14 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-__all__ = ["ScriptLine", "extract_dialogue", "missing_dialogue", "out_of_order_dialogue"]
+__all__ = [
+    "ScriptLine",
+    "extract_dialogue",
+    "missing_dialogue",
+    "names_person",
+    "out_of_order_dialogue",
+    "repeated_dialogue",
+]
 
 ScriptLine = tuple[str, str]
 """Speaker and what they say."""
@@ -23,6 +30,24 @@ _CUE = re.compile(
 )
 _NOT_A_CUE = ("INT.", "EXT.", "INT/EXT", "I/E", "FADE", "CUT TO", "DISSOLVE", "SMASH")
 _WORD = re.compile(r"[a-z0-9']+")
+_QUOTED = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d|(?<!\w)'[^'\n]*'(?!\w)")
+
+
+def names_person(visual_prompt: str, name: str, *, on_screen_text: str = "") -> bool:
+    """Whether a visual prompt names this person as someone in the picture.
+
+    Whole words only, so "Ann" is not found in "banner". A name inside quotes, or inside the
+    shot's own on-screen text, is wording, not a person: the Three Deaths title card "THREE
+    DEATHS, ONE JONATHAN, AND ONE PIE" bound Jonathan's face. The on-screen text is removed only
+    where it appears with its exact capitalisation, so on-screen "JONATHAN" does not hide
+    "Jonathan holds up his badge".
+    """
+    described = visual_prompt
+    text = on_screen_text.strip()
+    if text:
+        described = described.replace(text, " ")
+    described = _QUOTED.sub(" ", described).casefold()
+    return re.search(rf"\b{re.escape(name.casefold())}\b", described) is not None
 
 
 def extract_dialogue(script: str) -> list[ScriptLine]:
@@ -77,6 +102,9 @@ def missing_dialogue(
     return missing
 
 
+_FRAGMENTS = 4
+
+
 def out_of_order_dialogue(
     script_lines: Iterable[ScriptLine], spoken: Iterable[str]
 ) -> list[ScriptLine]:
@@ -99,13 +127,22 @@ def out_of_order_dialogue(
         if not words:
             continue
 
-        def matches(i: int, words: set[str] = words) -> bool:
-            return len(words & heard[i]) * 2 >= len(words)
+        def covered(start: int, words: set[str] = words) -> int | None:
+            """Where a line starting at `start` is covered, counting up to four consecutive
+            fragments: a Director may split one line across shots."""
+            seen: set[str] = set()
+            for end in range(start, min(start + _FRAGMENTS, len(heard))):
+                seen |= heard[end] & words
+                if len(seen) * 2 >= len(words):
+                    return end
+            return None
 
-        position = next((i for i in range(latest, len(heard)) if matches(i)), None)
+        position = next(
+            (end for i in range(latest, len(heard)) if (end := covered(i)) is not None), None
+        )
         if position is not None:
             latest = position
-        elif any(matches(i) for i in range(latest)):
+        elif any(covered(i) is not None for i in range(latest)):
             moved.append((speaker, line))
     return moved
 

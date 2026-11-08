@@ -20,7 +20,9 @@ from movie_director.adapters.generator import SubprocessRenderer
 from movie_director.adapters.protocols import ChatClient
 from movie_director.adapters.vllm import VllmClient
 from movie_director.config.settings import Settings
+from movie_director.pipeline.context import ShotContext
 from movie_director.pipeline.runner import Pipeline
+from movie_director.pipeline.state import StageState
 from movie_director.schemas.evaluation import EvaluationReport
 from movie_director.schemas.scene import Scene
 from movie_director.schemas.shot import Shot
@@ -165,7 +167,15 @@ async def run_script(
         created.extend(more)
 
         clips, resumed, to_run = _partition(scene, layout, resume=resume)
-        report = await pipeline.run(to_run, base_seed=base_seed) if to_run else None
+        for shot in to_run:
+            _forget_kept(layout, shot.id)
+        report = (
+            await pipeline.run(
+                to_run, base_seed=base_seed, on_settled=partial(_mark_if_kept, layout)
+            )
+            if to_run
+            else None
+        )
 
         accepted: list[str] = []
         failed: list[str] = []
@@ -190,9 +200,6 @@ async def run_script(
                     "seed": ctx.seed,
                     "detail": detail,
                 }
-                if outcome == "best_of_n":
-                    kept = layout.kept_path(ctx.shot.id, ctx.seed)
-                    kept.write_text(json.dumps({"detail": detail}, indent=2))
             for ctx in report.accepted:
                 accepted.append(ctx.shot.id)
                 if ctx.render is not None:
@@ -231,6 +238,25 @@ async def run_script(
     finally:
         for client in created:
             await client.aclose()
+
+
+def _mark_if_kept(layout: RunLayout, ctx: ShotContext) -> None:
+    """Mark a take kept as the best of N the moment it is chosen, so a crash later in the run
+    does not cost it on resume."""
+    last = ctx.history[-1] if ctx.history else None
+    if ctx.state is StageState.ACCEPTED and last and last.detail.startswith("accepted best of"):
+        kept = layout.kept_path(ctx.shot.id, ctx.seed)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({"detail": last.detail}, indent=2))
+
+
+def _forget_kept(layout: RunLayout, shot_id: str) -> None:
+    """Drop old best-of-N markers for a shot about to be rendered again. A rerun overwrites the
+    same seeds' clips and verdicts; a stale marker would make resume trust the new take."""
+    takes = layout.shot_dir(shot_id) / "takes"
+    if takes.is_dir():
+        for marker in takes.glob(f"*/{KEPT_NAME}"):
+            marker.unlink()
 
 
 def rekey_scene(scene: Scene, run_id: str) -> Scene:

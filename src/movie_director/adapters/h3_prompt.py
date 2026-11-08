@@ -59,12 +59,12 @@ def picture_labels(job: GeneratorJob) -> tuple[dict[str, list[str]], list[str]]:
 
     Only references the model actually receives are labelled.
     """
-    people: dict[str, list[str]] = {}
+    people: dict[str, list[str]] = {owner: [] for owner in job.reference_owners if owner}
     setting: list[str] = []
     for number, owner in enumerate(job.reference_owners[:MAX_REF_IMAGES], start=1):
         label = f"<Picture {number}>"
         if owner:
-            people.setdefault(owner, []).append(label)
+            people[owner].append(label)
         else:
             setting.append(label)
     return people, setting
@@ -86,7 +86,9 @@ def _casting(
     rather than telling the model to avoid the very image the shot is about.
     """
     sentences = [
-        f"{name} is the person shown in {_join(labels)}." for name, labels in people.items()
+        f"{name} is the person shown in {_join(labels)}."
+        for name, labels in people.items()
+        if labels
     ]
     if people:
         names = list(people)
@@ -133,7 +135,7 @@ def compose_h3_prompt(job: GeneratorJob, *, language: str = "English", shot_numb
                 f"An off-screen voice{voice} ({tag}), spoken by no one in the frame, says: "
                 f"<d>[{language}] {text}</d>"
             )
-        elif line.character in people:
+        elif people.get(line.character):
             face = _join(people[line.character])
             description.append(
                 f"{line.character}, the person from {face}{voice} ({tag}), says: "

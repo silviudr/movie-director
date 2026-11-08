@@ -304,3 +304,27 @@ def test_the_judge_is_told_to_count_people_and_reject_duplicates() -> None:
 
     assert "DUPLICATE" in EVALUATOR_SYSTEM_PROMPT
     assert "Count the people" in EVALUATOR_SYSTEM_PROMPT
+
+
+def test_a_silent_visible_narrator_is_still_required_on_screen() -> None:
+    """Jonathan in the elevator, his inner monologue playing as voice-over: his face was sent, so
+    the judge must not be told he is only heard."""
+    from movie_director.schemas.assets import AssetKind, ResolvedAsset
+    from movie_director.schemas.shot import DialogueLine, Shot
+    from movie_director.stages.evaluator import _heard_only
+
+    shot = Shot(
+        id="s",
+        index=0,
+        visual_prompt="Jonathan studies his reflection in the elevator mirror",
+        dialogue=(
+            DialogueLine(character="JONATHAN", text="A man should know his face.", voice_over=True),
+            DialogueLine(character="CAEL", text="He never did.", voice_over=True),
+        ),
+        characters=("JONATHAN", "CAEL"),
+    )
+    face = ResolvedAsset(
+        character="JONATHAN", kind=AssetKind.REFERENCE_IMAGE, path=Path("j.jpg"), digest="sha256:a"
+    )
+    ctx = ShotContext(shot=shot).with_artifacts(assets=(face,))
+    assert _heard_only(ctx) == ("CAEL",)

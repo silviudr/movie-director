@@ -214,3 +214,69 @@ def test_a_line_spoken_twice_is_reported_unless_the_script_repeats_it() -> None:
     ]
     spoken = ["I know.", "This is...", "I know.", "With such hands...", "With such hands..."]
     assert repeated_dialogue(script, spoken) == ["With such hands..."]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "text", "name", "shown"),
+    [
+        ("A banner hangs over the door", "", "Ann", False),
+        ("Ann waits under a banner", "", "Ann", True),
+        ("Jonathan holds up his badge", "JONATHAN", "Jonathan", True),
+        (
+            "Title card: THREE DEATHS, ONE JONATHAN, AND ONE PIE",
+            "THREE DEATHS, ONE JONATHAN, AND ONE PIE",
+            "Jonathan",
+            False,
+        ),
+        ("A folder labelled 'Jonathan M.' on the desk", "", "Jonathan", False),
+    ],
+)
+def test_who_a_prompt_shows_is_judged_by_whole_words_outside_written_text(
+    prompt: str, text: str, name: str, shown: bool
+) -> None:
+    from movie_director.stages.screenplay import names_person
+
+    assert names_person(prompt, name, on_screen_text=text) is shown
+
+
+def test_a_split_take_drops_an_off_screen_speaker_it_does_not_hear_and_keeps_its_text() -> None:
+    """Episode 1 part 4: half of a split shot listed Cael without his lines, so he became a
+    silent visible person whose face was demanded."""
+    from movie_director.schemas.shot import DialogueLine, Shot
+    from movie_director.stages.director import split_overfull_shots
+
+    deea = DialogueLine(character="DEEA", text=" ".join(["word"] * 30) + ".")
+    cael = DialogueLine(character="CAEL", text=" ".join(["other"] * 30) + ".", voice_over=True)
+    shot = Shot(
+        id="p-shot-000",
+        index=0,
+        visual_prompt="Deea reads a title card",
+        dialogue=(deea, cael),
+        characters=("DEEA", "CAEL"),
+        on_screen_text="OBSERVATION LOGGED",
+        duration_seconds=15.0,
+    )
+    first, second = split_overfull_shots([shot], scene_id="p", default_duration=8.0)
+    assert first.characters == ("DEEA",)
+    assert second.characters == ("DEEA", "CAEL")
+    assert first.on_screen_text == second.on_screen_text == "OBSERVATION LOGGED"
+
+
+def test_intended_text_with_angle_brackets_is_refused_rather_than_altered() -> None:
+    import pydantic
+
+    from movie_director.schemas.shot import Shot
+
+    with pytest.raises(pydantic.ValidationError, match="angle brackets"):
+        Shot(id="s", index=0, visual_prompt="A blackboard", on_screen_text="2 < 3")
+
+
+def test_a_line_split_across_shots_is_not_out_of_order() -> None:
+    """The reviewer's case: no fragment covers half the line alone, but an earlier line does."""
+    script = [
+        ("A", "I saw a bird nearby."),
+        ("B", "Open the door."),
+        ("A", "I saw a red green blue bird nearby."),
+    ]
+    spoken = ["I saw a bird nearby.", "Open the door.", "I saw a", "red green blue", "bird nearby."]
+    assert out_of_order_dialogue(script, spoken) == []

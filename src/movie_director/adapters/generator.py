@@ -26,7 +26,7 @@ from movie_director.adapters.errors import (
 )
 from movie_director.config.settings import GeneratorSettings
 from movie_director.pipeline.context import ShotContext
-from movie_director.schemas.assets import AssetKind
+from movie_director.schemas.assets import AssetKind, ResolvedAsset
 from movie_director.storage import RunLayout
 
 __all__ = [
@@ -127,9 +127,18 @@ def build_job(
         asset.character: asset.path for asset in ctx.assets if asset.kind is AssetKind.VOICE_CLIP
     }
     # Characters first, then the setting: the model caps references, and identity matters most.
-    references = [a for a in ctx.assets if a.kind is AssetKind.REFERENCE_IMAGE] + [
-        a for a in ctx.assets if a.kind is AssetKind.SCENE_REFERENCE
-    ]
+    # Round-robin across characters, so one character with many images cannot take every slot
+    # and leave another with no face at all.
+    by_character: dict[str, list[ResolvedAsset]] = {}
+    for asset in ctx.assets:
+        if asset.kind is AssetKind.REFERENCE_IMAGE:
+            by_character.setdefault(asset.character, []).append(asset)
+    references = [
+        group[i]
+        for i in range(max((len(g) for g in by_character.values()), default=0))
+        for group in by_character.values()
+        if i < len(group)
+    ] + [a for a in ctx.assets if a.kind is AssetKind.SCENE_REFERENCE]
     return GeneratorJob(
         shot_id=ctx.shot.id,
         attempt=ctx.attempt,

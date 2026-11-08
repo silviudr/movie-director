@@ -331,3 +331,14 @@ async def test_when_every_take_shows_text_the_shot_fails() -> None:
         retry_policy=RetryPolicy(max_attempts=3, accept_best_floor=0.35),
     )
     assert (await pipeline.run_shot(_shot())).state is StageState.FAILED
+
+
+@pytest.mark.asyncio
+async def test_each_shot_is_reported_the_moment_it_settles() -> None:
+    """A best-of-N decision must be recordable before the run ends: an overnight run that dies on
+    a later shot used to lose every earlier best-of-N marker."""
+    seen: list[str] = []
+    await Pipeline(_stages(), max_concurrent_shots=1).run(
+        [_shot(0), _shot(1)], on_settled=lambda ctx: seen.append(f"{ctx.shot.id}:{ctx.state}")
+    )
+    assert seen == ["s0:accepted", "s1:accepted"]

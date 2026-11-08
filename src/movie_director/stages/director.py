@@ -31,6 +31,7 @@ from movie_director.schemas.shot import (
     DialogueLine,
     Shot,
     SoundCue,
+    check_intended_text,
     describe_dialogue_leak,
     find_dialogue_leak,
 )
@@ -44,6 +45,7 @@ from movie_director.stages.reask import ask_with_reask
 from movie_director.stages.screenplay import (
     extract_dialogue,
     missing_dialogue,
+    names_person,
     out_of_order_dialogue,
     repeated_dialogue,
 )
@@ -104,6 +106,11 @@ class DraftShot(BaseModel):
     @classmethod
     def _music_is_caption_safe(cls, value: str) -> str:
         return assert_caption_safe(value, field="music") if value else value
+
+    @field_validator("on_screen_text")
+    @classmethod
+    def _intended_text_is_renderable(cls, value: str) -> str:
+        return check_intended_text(value)
 
     @model_validator(mode="after")
     def _dialogue_does_not_leak_into_visual_prompt(self) -> Self:
@@ -190,14 +197,7 @@ class DraftShot(BaseModel):
 
     def shows(self, name: str) -> bool:
         """Whether the visual prompt names this person as someone in the picture."""
-        # A name written on screen is not a person in the shot. Found in the Three Deaths run: the
-        # title "THREE DEATHS, ONE JONATHAN, AND ONE PIE" bound Jonathan's face to the title card,
-        # and the evaluator scored his absence 0.0.
-        described = self.visual_prompt.casefold()
-        if self.on_screen_text.strip():
-            described = described.replace(self.on_screen_text.strip().casefold(), " ")
-        described = _QUOTED.sub(" ", described)
-        return re.search(rf"\b{re.escape(name.casefold())}\b", described) is not None
+        return names_person(self.visual_prompt, name, on_screen_text=self.on_screen_text)
 
     def as_dialogue_lines(self) -> tuple[DialogueLine, ...]:
         """The lines, with a speaker the picture never names marked as heard off-screen.
@@ -355,7 +355,6 @@ class Director:
 _SCREENPLAY_MARKER = re.compile(r"\s*\((?P<mark>[^)]*)\)\s*$")
 _HEARD_ONLY = {"V.O.", "VO", "V/O", "O.S.", "OS", "O.C.", "OC", "VOICE-OVER", "VOICEOVER"}
 _PARENTHETICAL = re.compile(r"\([^)]*\)")
-_QUOTED = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d|(?<!\w)'[^'\n]*'(?!\w)")
 
 
 def split_screenplay_name(raw: str) -> tuple[str, bool]:
@@ -439,8 +438,15 @@ def split_overfull_shots(
         if len(chunks) <= 1:
             out.append(shot)
             continue
+        heard_only = {d.character for d in shot.dialogue} - {
+            d.character for d in shot.dialogue if not d.voice_over
+        }
         for part, lines in enumerate(chunks):
             words = sum(len(line.text.split()) for line in lines)
+            speakers = {line.character for line in lines}
+            # An off-screen speaker belongs only to the takes they speak in: left in another
+            # take's cast, they become a silent visible person whose face is demanded.
+            cast = tuple(c for c in shot.characters if c not in heard_only or c in speakers)
             out.append(
                 shot.model_copy(
                     update={
@@ -448,7 +454,9 @@ def split_overfull_shots(
                         if part == 0
                         else _CONTINUED + shot.visual_prompt,
                         "dialogue": tuple(lines),
-                        "on_screen_text": shot.on_screen_text if part == 0 else "",
+                        "characters": cast,
+                        # Kept on every take: the description still shows the card.
+                        "on_screen_text": shot.on_screen_text,
                         "duration_seconds": fit_duration(default_duration, words=words),
                     }
                 )

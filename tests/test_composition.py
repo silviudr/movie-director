@@ -249,3 +249,32 @@ async def test_resume_keeps_a_take_accepted_as_the_best_of_n(
     second = await run(resume=True)
     assert len(second.resumed) == 2
     assert evaluations[-1] == 0, "nothing was rendered or judged again"
+
+
+@pytest.mark.asyncio
+async def test_a_rerun_without_resume_forgets_old_best_of_n_markers(
+    asset_tree: Path, tmp_path: Path
+) -> None:
+    """Re-rendering the same run overwrites the same seeds; a leftover marker would make a later
+    resume trust whatever the new take is."""
+    settings = _settings(asset_tree, tmp_path)
+    settings = settings.model_copy(
+        update={"pipeline": settings.pipeline.model_copy(update={"accept_best_floor": 0.3})}
+    )
+
+    async def run(verdict: str) -> None:
+        director, _ = _client("director", "director_valid")
+        evaluator, _ = _client("evaluator", verdict)
+        await run_script(
+            settings,
+            SCRIPT,
+            run_id="run-stale",
+            director_client=director,
+            evaluator_client=evaluator,
+        )
+
+    await run("eval_drift")
+    run_dir = RunLayout(output_root=tmp_path / "out", run_id="run-stale").run_dir
+    assert list(run_dir.glob("shots/*/takes/*/kept.json")), "best-of-N takes were marked"
+    await run("eval_pass")
+    assert not list(run_dir.glob("shots/*/takes/*/kept.json"))

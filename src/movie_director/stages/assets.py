@@ -14,6 +14,7 @@ from movie_director.pipeline.context import ShotContext
 from movie_director.pipeline.state import StageState
 from movie_director.schemas.assets import AssetKind, CharacterAssets, ResolvedAsset, slugify
 from movie_director.stages.errors import StageError
+from movie_director.stages.screenplay import names_person
 
 __all__ = [
     "AUDIO_SUFFIXES",
@@ -188,9 +189,8 @@ class AssetManagerStage:
         resolved: list[ResolvedAsset] = []
         for character in ctx.shot.characters:
             # Someone only heard needs no face, unless the picture names them.
-            unseen = (
-                character in heard_only
-                and character.casefold() not in ctx.shot.visual_prompt.casefold()
+            unseen = character in heard_only and not names_person(
+                ctx.shot.visual_prompt, character, on_screen_text=ctx.shot.on_screen_text
             )
             found = self.library.resolve(
                 character,

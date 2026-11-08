@@ -20,6 +20,7 @@ __all__ = [
     "DialogueLine",
     "Shot",
     "SoundCue",
+    "check_intended_text",
     "describe_dialogue_leak",
     "find_dialogue_leak",
 ]
@@ -46,6 +47,19 @@ def _contains_sequence(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bo
     return any(
         haystack[i : i + len(needle)] == needle for i in range(len(haystack) - len(needle) + 1)
     )
+
+
+def check_intended_text(value: str) -> str:
+    """Reject intended text the prompt cannot carry exactly.
+
+    Angle brackets delimit H3's own markers (`<d>`, `<Picture 1>`), so they are stripped from
+    anything placed in the prompt. Intended text containing them would be rendered as something
+    other than what the evaluator then demands; refusing it lets the Director rephrase instead.
+    """
+    if "<" in value or ">" in value:
+        msg = f"on_screen_text cannot contain angle brackets: {value!r}"
+        raise ValueError(msg)
+    return value
 
 
 class DialogueLine(BaseModel):
@@ -135,6 +149,11 @@ class Shot(BaseModel):
     @classmethod
     def _style_is_caption_safe(cls, value: str) -> str:
         return assert_caption_safe(value, field="style") if value else value
+
+    @field_validator("on_screen_text")
+    @classmethod
+    def _intended_text_is_renderable(cls, value: str) -> str:
+        return check_intended_text(value)
 
     @field_validator("music")
     @classmethod

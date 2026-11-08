@@ -83,23 +83,28 @@ def out_of_order_dialogue(
     """Script lines the breakdown speaks *before* a line that precedes them in the script.
 
     Found in the Three Deaths test: the Director moved Jonathan's compliment two shots earlier,
-    so Claude's reply no longer followed it. Each script line is located at the first spoken line
-    sharing at least half its words; a line located before its predecessor is out of order.
+    so Claude's reply no longer followed it. Each script line is looked for from where the
+    previous one was found onward; only a line found nowhere after that, but somewhere before, is
+    out of order.
+
+    Searching from the start instead rejected every plan of Episode 1: Deea says "I know." twice,
+    and short lines like "What?" share their words with many others, so the second "I know." was
+    always located at the first one.
     """
     heard = [set(_words(text)) for text in spoken]
     moved: list[ScriptLine] = []
-    latest = -1
+    latest = 0
     for speaker, line in script_lines:
         words = set(_words(line))
         if not words:
             continue
-        position = next(
-            (i for i, said in enumerate(heard) if len(words & said) * 2 >= len(words)), None
-        )
-        if position is None:
-            continue
-        if position < latest:
-            moved.append((speaker, line))
-        else:
+
+        def matches(i: int, words: set[str] = words) -> bool:
+            return len(words & heard[i]) * 2 >= len(words)
+
+        position = next((i for i in range(latest, len(heard)) if matches(i)), None)
+        if position is not None:
             latest = position
+        elif any(matches(i) for i in range(latest)):
+            moved.append((speaker, line))
     return moved

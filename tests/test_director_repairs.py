@@ -141,3 +141,27 @@ def test_a_speaker_the_picture_names_stays_on_screen() -> None:
     )
     shot = draft.to_shot(shot_id="s", index=0, default_duration=8.0)
     assert shot.dialogue[0].voice_over is False
+
+
+def test_a_repeated_short_line_is_not_out_of_order() -> None:
+    """Episode 1, part 1: Deea says "I know." twice. Every plan was rejected because the second
+    one was located at the first."""
+    script = [
+        ("CAEL", "...Oh."),
+        ("DEEA", "I know."),
+        ("CAEL", "This is..."),
+        ("DEEA", "I know."),
+        ("CAEL", "You do realize what this means, right?"),
+        ("DEEA", "What?"),
+    ]
+    spoken = [text for _, text in script]
+    assert out_of_order_dialogue(script, spoken) == []
+
+
+def test_a_moved_line_is_still_caught_after_the_fix() -> None:
+    script = [
+        ("JONATHAN", "You know, for a bureaucratic nightmare, you're not terrible at your job."),
+        ("CLAUDE", "And for a noir detective, you're surprisingly perceptive."),
+    ]
+    spoken = [script[1][1], script[0][1]]
+    assert out_of_order_dialogue(script, spoken) == [script[1]]

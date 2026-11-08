@@ -224,7 +224,7 @@ def test_the_user_prompt_names_who_must_appear_and_which_image_is_whose() -> Non
     assert "Images 1-2: reference for Marlowe." in text
     assert "Image 3: reference for Vivian." in text
     assert "Images 4-6: keyframes" in text
-    assert "The shot must show: Marlowe, Vivian." in text
+    assert "The shot must show: Marlowe, Vivian -- 2 named people, each once." in text
 
 
 def test_the_rubric_uses_a_severity_scale_not_caps() -> None:
@@ -271,3 +271,60 @@ def test_zero_samples_is_rejected(tmp_path: Path) -> None:
     handler, _ = _replaying("eval_pass")
     with pytest.raises(ValueError, match="samples"):
         _stage(handler, _layout(tmp_path), samples=0)
+
+
+def test_the_evaluator_is_told_which_text_is_intended() -> None:
+    from movie_director.stages.prompts import evaluator_user_prompt
+
+    with_text = evaluator_user_prompt(
+        PROMPT, reference_groups=[], keyframe_count=3, characters=(), on_screen_text="THE DISCOVERY"
+    )
+    assert 'MEANT to show this exact text: "THE DISCOVERY"' in with_text
+    without = evaluator_user_prompt(PROMPT, reference_groups=[], keyframe_count=3, characters=())
+    assert "meant to show no text at all" in without
+
+
+def test_a_voice_over_speaker_is_not_demanded_on_screen() -> None:
+    from movie_director.stages.prompts import evaluator_user_prompt
+
+    text = evaluator_user_prompt(
+        PROMPT, reference_groups=[], keyframe_count=3, characters=("Cael",), heard_only=("Cael",)
+    )
+    assert "The shot must show: no named characters" in text
+    assert "Only heard, never seen (voice-over): Cael" in text
+
+
+def test_scripted_changes_are_not_continuity_failures() -> None:
+    assert "Changes the shot description asks for are never failures" in EVALUATOR_SYSTEM_PROMPT
+
+
+def test_the_judge_is_told_to_count_people_and_reject_duplicates() -> None:
+    """The v3 two-shot showed Jonathan twice and was kept."""
+    from movie_director.stages.prompts import EVALUATOR_SYSTEM_PROMPT
+
+    assert "DUPLICATE" in EVALUATOR_SYSTEM_PROMPT
+    assert "Count the people" in EVALUATOR_SYSTEM_PROMPT
+
+
+def test_a_silent_visible_narrator_is_still_required_on_screen() -> None:
+    """Jonathan in the elevator, his inner monologue playing as voice-over: his face was sent, so
+    the judge must not be told he is only heard."""
+    from movie_director.schemas.assets import AssetKind, ResolvedAsset
+    from movie_director.schemas.shot import DialogueLine, Shot
+    from movie_director.stages.evaluator import _heard_only
+
+    shot = Shot(
+        id="s",
+        index=0,
+        visual_prompt="Jonathan studies his reflection in the elevator mirror",
+        dialogue=(
+            DialogueLine(character="JONATHAN", text="A man should know his face.", voice_over=True),
+            DialogueLine(character="CAEL", text="He never did.", voice_over=True),
+        ),
+        characters=("JONATHAN", "CAEL"),
+    )
+    face = ResolvedAsset(
+        character="JONATHAN", kind=AssetKind.REFERENCE_IMAGE, path=Path("j.jpg"), digest="sha256:a"
+    )
+    ctx = ShotContext(shot=shot).with_artifacts(assets=(face,))
+    assert _heard_only(ctx) == ("CAEL",)

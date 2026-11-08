@@ -226,3 +226,40 @@ def test_ref_image_size_is_configurable(tmp_path: Path) -> None:
         ref_image_size="max",
     )
     assert wf["6"]["inputs"]["ref_image_size"] == "max"
+
+
+def test_steps_are_configurable(tmp_path: Path) -> None:
+    wf = build_workflow(
+        default_template(),
+        _job(tmp_path),
+        image_names=[],
+        audio_names=[],
+        width=864,
+        height=480,
+        steps=10,
+    )
+    assert wf["8"]["inputs"]["steps"] == 10
+
+
+def test_without_turbo_the_lora_is_bypassed_entirely(tmp_path: Path) -> None:
+    wf = build_workflow(
+        default_template(),
+        _job(tmp_path),
+        image_names=[],
+        audio_names=[],
+        width=864,
+        height=480,
+        steps=10,
+        turbo=False,
+    )
+    assert "2" not in wf, "the LoRA loader must not remain as a dangling node"
+    assert wf["8"]["inputs"]["model"] == ["1", 0]
+    assert wf["10"]["inputs"]["model"] == ["1", 0]
+
+
+def test_turbo_is_the_default(tmp_path: Path) -> None:
+    wf = build_workflow(
+        default_template(), _job(tmp_path), image_names=[], audio_names=[], width=864, height=480
+    )
+    assert wf["8"]["inputs"]["model"] == ["2", 0]
+    assert wf["8"]["inputs"]["steps"] == 4

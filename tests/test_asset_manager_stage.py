@@ -138,3 +138,55 @@ async def test_through_the_runner_a_missing_asset_fails_only_that_shot(asset_tre
     detail = report.failed[0].history[-1].detail
     assert "assets" in detail
     assert "Ghost Character" in detail
+
+
+@pytest.mark.asyncio
+async def test_a_voice_over_speaker_needs_no_face(asset_tree: Path) -> None:
+    """Cael narrates from nowhere: no reference image exists, and none is needed."""
+    shot = Shot(
+        id="s0",
+        index=0,
+        visual_prompt="The office light cools into a spectral glow; papers float in the air",
+        dialogue=(DialogueLine(character="Cael", text="Some ask to be heard.", voice_over=True),),
+        characters=("Cael",),
+    )
+    ctx = await AssetManagerStage(AssetLibrary(asset_tree), require_voice_clips=False).run(
+        ShotContext(shot=shot)
+    )
+    assert [a for a in ctx.assets if a.character == "Cael"] == []
+
+
+@pytest.mark.asyncio
+async def test_relaxed_voice_policy_renders_a_speaker_without_a_clip(asset_tree: Path) -> None:
+    shot = _shot(characters=("Dr. Evelyn Watts",), speaks=True)
+    ctx = await AssetManagerStage(AssetLibrary(asset_tree), require_voice_clips=False).run(
+        ShotContext(shot=shot)
+    )
+    assert {a.kind for a in ctx.assets} == {AssetKind.REFERENCE_IMAGE}
+
+
+@pytest.mark.asyncio
+async def test_scene_references_are_bound_after_the_characters(asset_tree: Path) -> None:
+    scene = asset_tree / "scene"
+    scene.mkdir()
+    (scene / "office.jpg").write_bytes(b"\xff\xd8 office")
+    (scene / "teacup.jpg").write_bytes(b"\xff\xd8 cup")
+    ctx = await _stage(asset_tree).run(ShotContext(shot=_shot()))
+    kinds = [a.kind for a in ctx.assets if a.kind is not AssetKind.VOICE_CLIP]
+    assert kinds == [AssetKind.REFERENCE_IMAGE] * 2 + [AssetKind.SCENE_REFERENCE] * 2
+    assert "scene_reference:scene:office.jpg" in ctx.asset_digests
+
+
+@pytest.mark.asyncio
+async def test_an_off_screen_speaker_sends_a_voice_but_no_face(asset_tree: Path) -> None:
+    """Marlowe talks over an insert shot of folders. His face must not reach the video model,
+    which puts every face it is given into the frame."""
+    shot = Shot(
+        id="s0",
+        index=0,
+        visual_prompt="Insert: colour-coded folders, a slow track across the tabs",
+        dialogue=(DialogueLine(character="Marlowe", text="What is all that?", voice_over=True),),
+        characters=("Marlowe",),
+    )
+    ctx = await _stage(asset_tree).run(ShotContext(shot=shot))
+    assert {a.kind for a in ctx.assets if a.character == "Marlowe"} == {AssetKind.VOICE_CLIP}

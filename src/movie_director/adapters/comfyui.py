@@ -23,8 +23,8 @@ from typing import Any, Final
 
 import httpx
 
-from movie_director.adapters.generator import GeneratorJob
-from movie_director.adapters.h3_prompt import compose_h3_prompt
+from movie_director.adapters.generator import GeneratorJob, voice_references
+from movie_director.adapters.h3_prompt import MAX_REF_AUDIOS, MAX_REF_IMAGES, compose_h3_prompt
 
 __all__ = [
     "EXIT_BAD_JOB",
@@ -46,10 +46,9 @@ EXIT_EXECUTION_FAILED: Final = 4
 EXIT_TIMEOUT: Final = 5
 
 FPS: Final = 24
-MAX_REF_IMAGES: Final = 9
-MAX_REF_AUDIOS: Final = 3
 # Node ids in the shipped template. Changing the template means changing these.
 PROMPT_NODE, NOISE_NODE, SAVE_NODE = "6", "9", "15"
+UNET_NODE, LORA_NODE, SCHEDULER_NODE, GUIDER_NODE = "1", "2", "8", "10"
 _IMAGE_NODE_BASE, _AUDIO_NODE_BASE = 100, 200
 
 
@@ -84,6 +83,8 @@ def build_workflow(
     height: int,
     language: str = "English",
     ref_image_size: str = "match",
+    steps: int = 4,
+    turbo: bool = True,
 ) -> dict[str, Any]:
     """Fill the template for one job. Pure: no I/O, so it is unit-tested directly."""
     wf = copy.deepcopy(template)
@@ -94,6 +95,12 @@ def build_workflow(
     # "match" is fast; "max" feeds references at a 2048px short edge for identity fidelity,
     # at several times the cost. See the Phase 11 calibration notes.
     node["ref_image_size"] = ref_image_size
+    wf[SCHEDULER_NODE]["inputs"]["steps"] = steps
+    if not turbo:
+        # The turbo LoRA is distilled for ~4 steps; for a full-step render, sample the base model.
+        for nid in (SCHEDULER_NODE, GUIDER_NODE):
+            wf[nid]["inputs"]["model"] = [UNET_NODE, 0]
+        wf.pop(LORA_NODE, None)
     wf[NOISE_NODE]["inputs"]["noise_seed"] = job.seed
     wf[SAVE_NODE]["inputs"]["filename_prefix"] = f"movie-director/{job.shot_id}-{job.seed}"
 
@@ -128,6 +135,8 @@ def render(
     width: int = 864,
     height: int = 480,
     ref_image_size: str = "match",
+    steps: int = 4,
+    turbo: bool = True,
     timeout_seconds: float = 1800.0,
     poll_seconds: float = 2.0,
     sleep: Callable[[float], None] = time.sleep,
@@ -138,11 +147,8 @@ def render(
         _upload(client, p, f"{prefix}-ref{i}{p.suffix}") for i, p in enumerate(job.reference_images)
     ]
     voices = [
-        _upload(client, line.voice_clip, f"{prefix}-voice{i}{line.voice_clip.suffix}")
-        for i, line in enumerate(
-            {line.character: line for line in job.dialogue if line.voice_clip}.values()
-        )
-        if line.voice_clip is not None
+        _upload(client, clip, f"{prefix}-voice{i}{clip.suffix}")
+        for i, (_, clip) in enumerate(voice_references(job))
     ]
 
     workflow = build_workflow(
@@ -153,6 +159,8 @@ def render(
         width=width,
         height=height,
         ref_image_size=ref_image_size,
+        steps=steps,
+        turbo=turbo,
     )
     response = client.post("/prompt", json={"prompt": workflow, "client_id": "movie-director"})
     body = response.json()
@@ -212,9 +220,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     width = int(os.environ.get("MOVIE_DIRECTOR_H3_WIDTH", "864"))
     height = int(os.environ.get("MOVIE_DIRECTOR_H3_HEIGHT", "480"))
     ref_size = os.environ.get("MOVIE_DIRECTOR_H3_REF_SIZE", "match")
+    steps = int(os.environ.get("MOVIE_DIRECTOR_H3_STEPS", "4"))
+    turbo = os.environ.get("MOVIE_DIRECTOR_H3_TURBO", "1") not in ("0", "false", "no")
     try:
         with httpx.Client(base_url=base_url, timeout=120.0) as client:
-            path = render(job, client=client, width=width, height=height, ref_image_size=ref_size)
+            path = render(
+                job,
+                client=client,
+                width=width,
+                height=height,
+                ref_image_size=ref_size,
+                steps=steps,
+                turbo=turbo,
+            )
     except ComfyUIError as exc:
         print(str(exc), file=sys.stderr)
         return exc.exit_code

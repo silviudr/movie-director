@@ -27,6 +27,7 @@ __all__ = [
     "CONCAT_LIST_NAME",
     "EVALUATION_NAME",
     "JOB_NAME",
+    "KEPT_NAME",
     "KEYFRAMES_DIRNAME",
     "NORMALISED_DIRNAME",
     "REEL_NAME",
@@ -39,6 +40,8 @@ CLIP_NAME = "clip.mp4"
 JOB_NAME = "job.json"
 SIDECAR_NAME = "take.json"
 EVALUATION_NAME = "evaluation.json"
+KEPT_NAME = "kept.json"
+"""Beside a take that failed its evaluation but was kept as the best of N, so resume reuses it."""
 KEYFRAMES_DIRNAME = "keyframes"
 REEL_NAME = "reel.mp4"
 NORMALISED_DIRNAME = "normalised"
@@ -90,6 +93,9 @@ class RunLayout(BaseModel):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(take.model_dump_json(indent=2))
         return path
+
+    def kept_path(self, shot_id: str, seed: int) -> Path:
+        return self.take_dir(shot_id, seed) / KEPT_NAME
 
     def evaluation_path(self, shot_id: str, seed: int) -> Path:
         return self.take_dir(shot_id, seed) / EVALUATION_NAME

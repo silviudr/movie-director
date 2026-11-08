@@ -7,7 +7,7 @@ stub stages and no hardware, which is what Principle 3 asks for.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from pydantic import BaseModel, ConfigDict
 
@@ -160,13 +160,26 @@ class Pipeline:
                 return await stage.run(ctx)
         return await stage.run(ctx)
 
-    async def run(self, shots: Sequence[Shot], *, base_seed: int = 0) -> RunReport:
-        """Run every shot, bounded by `max_concurrent_shots`."""
+    async def run(
+        self,
+        shots: Sequence[Shot],
+        *,
+        base_seed: int = 0,
+        on_settled: Callable[[ShotContext], None] | None = None,
+    ) -> RunReport:
+        """Run every shot, bounded by `max_concurrent_shots`.
+
+        `on_settled` sees each shot the moment it reaches a terminal state, so a caller can record
+        a decision durably without waiting for the whole run -- which may never finish.
+        """
         results: list[ShotContext] = []
 
         async def _one(shot: Shot) -> None:
             async with self._slots:
-                results.append(await self.run_shot(shot, base_seed=base_seed))
+                settled = await self.run_shot(shot, base_seed=base_seed)
+                results.append(settled)
+                if on_settled is not None:
+                    on_settled(settled)
 
         async with asyncio.TaskGroup() as group:
             for shot in shots:

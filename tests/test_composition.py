@@ -189,3 +189,92 @@ async def test_every_run_records_its_per_shot_decisions(asset_tree: Path, tmp_pa
     from movie_director.composition import summarise_run
 
     assert any("decisions:" in line for line in summarise_run(layout))
+
+
+def test_a_saved_plan_takes_this_runs_ids() -> None:
+    from movie_director.composition import rekey_scene
+    from movie_director.schemas.scene import Scene
+
+    plan = Scene.model_validate(
+        {
+            "id": "plan",
+            "title": "Cold Open",
+            "source_text": SCRIPT,
+            "shots": [
+                {
+                    "id": f"plan-shot-{i:03d}",
+                    "index": i,
+                    "visual_prompt": "A man waits by a window.",
+                    "duration_seconds": 4.0,
+                }
+                for i in range(2)
+            ],
+        }
+    )
+    scene = rekey_scene(plan, "v3")
+    assert scene.id == "v3"
+    assert [s.id for s in scene.shots] == ["v3-shot-000", "v3-shot-001"]
+    assert scene.shots[1].visual_prompt == plan.shots[1].visual_prompt
+
+
+@pytest.mark.asyncio
+async def test_resume_keeps_a_take_accepted_as_the_best_of_n(
+    asset_tree: Path, tmp_path: Path
+) -> None:
+    """A best-of-N take failed its own verdict, so resume used to render the shot again."""
+    settings = _settings(asset_tree, tmp_path)
+    settings = settings.model_copy(
+        update={"pipeline": settings.pipeline.model_copy(update={"accept_best_floor": 0.3})}
+    )
+
+    evaluations: list[int] = []
+
+    async def run(*, resume: bool) -> RunSummary:
+        director, _ = _client("director", "director_valid")
+        evaluator, seen = _client("evaluator", "eval_drift")
+        summary = await run_script(
+            settings,
+            SCRIPT,
+            run_id="run-best",
+            resume=resume,
+            director_client=director,
+            evaluator_client=evaluator,
+        )
+        evaluations.append(len(seen))
+        return summary
+
+    first = await run(resume=False)
+    assert len(first.accepted) == 2, "both shots kept as the best of their rejected takes"
+
+    second = await run(resume=True)
+    assert len(second.resumed) == 2
+    assert evaluations[-1] == 0, "nothing was rendered or judged again"
+
+
+@pytest.mark.asyncio
+async def test_a_rerun_without_resume_forgets_old_best_of_n_markers(
+    asset_tree: Path, tmp_path: Path
+) -> None:
+    """Re-rendering the same run overwrites the same seeds; a leftover marker would make a later
+    resume trust whatever the new take is."""
+    settings = _settings(asset_tree, tmp_path)
+    settings = settings.model_copy(
+        update={"pipeline": settings.pipeline.model_copy(update={"accept_best_floor": 0.3})}
+    )
+
+    async def run(verdict: str) -> None:
+        director, _ = _client("director", "director_valid")
+        evaluator, _ = _client("evaluator", verdict)
+        await run_script(
+            settings,
+            SCRIPT,
+            run_id="run-stale",
+            director_client=director,
+            evaluator_client=evaluator,
+        )
+
+    await run("eval_drift")
+    run_dir = RunLayout(output_root=tmp_path / "out", run_id="run-stale").run_dir
+    assert list(run_dir.glob("shots/*/takes/*/kept.json")), "best-of-N takes were marked"
+    await run("eval_pass")
+    assert not list(run_dir.glob("shots/*/takes/*/kept.json"))

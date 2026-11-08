@@ -134,6 +134,8 @@ class PipelineSettings(BaseModel):
     accept_best_floor: Annotated[float, Field(ge=0.0, le=1.0)] | None = None
     """Keep the best take when every attempt is rejected. See `RetryPolicy`."""
     evaluation_samples: Annotated[int, Field(ge=1)] = 1
+    require_voice_clips: bool = True
+    """Refuse to render a speaker without a voice clip. Set False to let the model invent voices."""
     """Independent evaluator judgements per take; the median is used."""
 
     def retry_policy(self) -> RetryPolicy:

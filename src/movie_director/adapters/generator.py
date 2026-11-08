@@ -15,9 +15,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from pathlib import Path
-from typing import Annotated, Final, Protocol, runtime_checkable
+from typing import Annotated, Final, Protocol, Self, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from movie_director.adapters.errors import (
     GeneratorExitError,
@@ -26,7 +26,7 @@ from movie_director.adapters.errors import (
 )
 from movie_director.config.settings import GeneratorSettings
 from movie_director.pipeline.context import ShotContext
-from movie_director.schemas.assets import AssetKind
+from movie_director.schemas.assets import AssetKind, ResolvedAsset
 from movie_director.storage import RunLayout
 
 __all__ = [
@@ -37,6 +37,7 @@ __all__ = [
     "SubprocessRenderer",
     "VideoRenderer",
     "build_job",
+    "voice_references",
 ]
 
 DEFAULT_NEGATIVE_PROMPT: Final[str] = (
@@ -57,6 +58,7 @@ class JobDialogueLine(BaseModel):
     character: Annotated[str, Field(min_length=1)]
     text: Annotated[str, Field(min_length=1)]
     voice_clip: Path | None = None
+    voice_over: bool = False
 
 
 class JobSoundCue(BaseModel):
@@ -83,9 +85,34 @@ class GeneratorJob(BaseModel):
     sound: tuple[JobSoundCue, ...] = ()
     music: str = ""
     style: str = ""
+    on_screen_text: str = ""
     negative_prompt: str = DEFAULT_NEGATIVE_PROMPT
     reference_images: tuple[Path, ...] = ()
+    reference_owners: tuple[str, ...] = ()
+    """Whose each reference image is, in the same order: a character's name, or "" for the
+    setting. The video model numbers its references, and the prompt uses those numbers to say
+    which face is which character. Empty for a job written before this existed."""
     output_path: Path
+
+    @model_validator(mode="after")
+    def _owners_match_images(self) -> Self:
+        if self.reference_owners and len(self.reference_owners) != len(self.reference_images):
+            msg = "reference_owners must name an owner for every reference image, in order"
+            raise ValueError(msg)
+        return self
+
+
+def voice_references(job: GeneratorJob) -> tuple[tuple[str, Path], ...]:
+    """Each speaker's voice clip once, in order of their first line.
+
+    The order is the video model's `<Audio n>` numbering, so the uploader and the prompt must
+    both take it from here.
+    """
+    seen: dict[str, Path] = {}
+    for line in job.dialogue:
+        if line.voice_clip is not None:
+            seen.setdefault(line.character, line.voice_clip)
+    return tuple(seen.items())
 
 
 def build_job(
@@ -99,7 +126,19 @@ def build_job(
     voices = {
         asset.character: asset.path for asset in ctx.assets if asset.kind is AssetKind.VOICE_CLIP
     }
-    images = tuple(asset.path for asset in ctx.assets if asset.kind is AssetKind.REFERENCE_IMAGE)
+    # Characters first, then the setting: the model caps references, and identity matters most.
+    # Round-robin across characters, so one character with many images cannot take every slot
+    # and leave another with no face at all.
+    by_character: dict[str, list[ResolvedAsset]] = {}
+    for asset in ctx.assets:
+        if asset.kind is AssetKind.REFERENCE_IMAGE:
+            by_character.setdefault(asset.character, []).append(asset)
+    references = [
+        group[i]
+        for i in range(max((len(g) for g in by_character.values()), default=0))
+        for group in by_character.values()
+        if i < len(group)
+    ] + [a for a in ctx.assets if a.kind is AssetKind.SCENE_REFERENCE]
     return GeneratorJob(
         shot_id=ctx.shot.id,
         attempt=ctx.attempt,
@@ -109,15 +148,22 @@ def build_job(
         visual_prompt=ctx.shot.visual_prompt,
         dialogue=tuple(
             JobDialogueLine(
-                character=line.character, text=line.text, voice_clip=voices.get(line.character)
+                character=line.character,
+                text=line.text,
+                voice_clip=voices.get(line.character),
+                voice_over=line.voice_over,
             )
             for line in ctx.shot.dialogue
         ),
         sound=tuple(JobSoundCue(description=cue.description) for cue in ctx.shot.sound),
         music=ctx.shot.music,
         style=ctx.shot.style,
+        on_screen_text=ctx.shot.on_screen_text,
         negative_prompt=negative_prompt if negative_prompt is not None else DEFAULT_NEGATIVE_PROMPT,
-        reference_images=images,
+        reference_images=tuple(a.path for a in references),
+        reference_owners=tuple(
+            a.character if a.kind is AssetKind.REFERENCE_IMAGE else "" for a in references
+        ),
         output_path=output_path,
     )
 

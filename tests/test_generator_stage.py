@@ -127,3 +127,23 @@ def test_the_stage_is_exclusive_and_the_retry_entry() -> None:
     assert GeneratorStage.exclusive is True
     assert GeneratorStage.retry_entry is True
     assert GeneratorStage.state is StageState.GENERATING
+
+
+@pytest.mark.asyncio
+async def test_a_title_card_with_intended_text_renders(tmp_path: Path) -> None:
+    """The Three Deaths run: both title cards failed when the Take re-checked the prompt strictly.
+
+    End to end through the real generator stage, which is the path no earlier test covered.
+    """
+    stage, _layout = _stage(tmp_path)
+    shot = Shot(
+        id="title-card",
+        index=0,
+        visual_prompt="Static title card, black paper with silver letterpress lettering",
+        on_screen_text="THREE DEATHS, ONE JONATHAN, AND ONE PIE",
+    )
+    ctx = await stage.run(ShotContext(shot=shot, seed=1))
+    assert ctx.take is not None
+    assert ctx.take.on_screen_text == "THREE DEATHS, ONE JONATHAN, AND ONE PIE"
+    assert ctx.render is not None
+    assert ctx.render.video_path.is_file()

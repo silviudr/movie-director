@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Final
 
 __all__ = [
+    "INTENDED_TEXT_RULES",
     "RULES",
     "CaptionSafetyRule",
     "CaptionSafetyViolation",
@@ -67,7 +68,10 @@ _SCREEN_TEXT_TERMS: Final[str] = "|".join(
     )
 )
 
-_TEXT_SURFACES: Final[str] = r"sign|banner|poster|screen|label|placard|note|letter|newspaper|plaque"
+_TEXT_SURFACES: Final[str] = (
+    r"sign|banner|poster|screen|label|placard|note|letter|newspaper|plaque"
+    r"|form|folder|file|tab|header|page|document|cover|card|ledger|dossier"
+)
 _TEXT_VERBS: Final[str] = (
     r"reads?|reading|says?|saying|spells?|spelling|written|inscribed|emblazoned"
 )
@@ -99,6 +103,34 @@ RULES: Final[tuple[CaptionSafetyRule, ...]] = (
         "'a sign reading CLOSED'",
     ),
     CaptionSafetyRule(
+        name="single-quoted-text",
+        # Bounded by non-letters so apostrophes ("Jonathan's", "the blinds' edge") never match.
+        pattern=re.compile(r"(?<![\w'\u2019])['\u2018][^'\u2018\u2019\n]{1,60}['\u2019](?![\w'])"),
+        explanation="a phrase in single quotes, which reads to the model as words to render",
+        remedy="describe the object without its wording, or, if the script requires the text to "
+        "be read, put the exact text in on_screen_text instead",
+    ),
+    CaptionSafetyRule(
+        name="text-on-surface",
+        pattern=re.compile(
+            rf"\b(?:written|printed|stamped|inscribed|scrawled|typed)\b\s+(?:on|onto|across)\b"
+            rf"(?:\W+\w+){{0,3}}\W+\b(?:{_TEXT_SURFACES})s?\b",
+            re.IGNORECASE,
+        ),
+        explanation="words described as written on a surface, which the model will render as text",
+        remedy="describe the surface without its writing, or put required text in on_screen_text",
+    ),
+    CaptionSafetyRule(
+        name="named-text",
+        pattern=re.compile(
+            r"\b(?:labell?ed|titled|marked|stamped|headed)\b\s*:?\s*['\"\u2018\u201c]",
+            re.IGNORECASE,
+        ),
+        explanation="an object described by the exact words printed on it",
+        remedy="describe the object without its wording, or, if the script requires the text to "
+        "be read, put the exact text in on_screen_text instead",
+    ),
+    CaptionSafetyRule(
         name="speaker-attribution",
         pattern=re.compile(r"(?m)^\s*[A-Z][A-Z' .\-]{1,30}:\s"),
         explanation="a screenplay-style speaker cue, which belongs to dialogue rather than to the "
@@ -108,10 +140,29 @@ RULES: Final[tuple[CaptionSafetyRule, ...]] = (
 )
 
 
-def find_violations(text: str) -> list[CaptionSafetyViolation]:
+INTENDED_TEXT_RULES: Final[frozenset[str]] = frozenset(
+    {
+        "screen-text-directive",
+        "text-rendering-verb",
+        "named-text",
+        "single-quoted-text",
+        "text-on-surface",
+    }
+)
+"""Rules waived for a shot that carries explicit, intended `on_screen_text` (a title card, a sign
+the audience must read). Describing such a shot honestly means saying "title card" or "a sign
+reading". Quoted speech and speaker cues stay forbidden regardless: dialogue never belongs in the
+picture, intended text or not."""
+
+
+def find_violations(
+    text: str, *, allow: frozenset[str] = frozenset()
+) -> list[CaptionSafetyViolation]:
     """Return every rule violation in `text`, in the order the rules are defined."""
     violations: list[CaptionSafetyViolation] = []
     for rule in RULES:
+        if rule.name in allow:
+            continue
         for match in rule.pattern.finditer(text):
             violations.append(
                 CaptionSafetyViolation(
@@ -139,12 +190,12 @@ def format_violations(violations: list[CaptionSafetyViolation], *, field: str) -
     return "\n".join(lines)
 
 
-def assert_caption_safe(text: str, *, field: str) -> str:
+def assert_caption_safe(text: str, *, field: str, allow: frozenset[str] = frozenset()) -> str:
     """Return `text` unchanged, or raise `ValueError` describing every violation.
 
     Shaped to be used directly as a Pydantic field validator.
     """
-    violations = find_violations(text)
+    violations = find_violations(text, allow=allow)
     if violations:
         raise ValueError(format_violations(violations, field=field))
     return text

@@ -9,17 +9,20 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from movie_director.adapters.ffmpeg import FfmpegKeyframeExtractor
+from movie_director.adapters.ffmpeg import FfmpegKeyframeExtractor, downscale_image
 from movie_director.adapters.generator import SubprocessRenderer
 from movie_director.adapters.protocols import ChatClient
 from movie_director.adapters.vllm import VllmClient
 from movie_director.config.settings import Settings
+from movie_director.pipeline.context import ShotContext
 from movie_director.pipeline.runner import Pipeline
+from movie_director.pipeline.state import StageState
 from movie_director.schemas.evaluation import EvaluationReport
 from movie_director.schemas.scene import Scene
 from movie_director.schemas.shot import Shot
@@ -28,12 +31,14 @@ from movie_director.stages.director import Director
 from movie_director.stages.evaluator import EvaluatorStage
 from movie_director.stages.generator import GeneratorStage
 from movie_director.stages.post import AcceptedClip, PostProduction
-from movie_director.storage import RunLayout, new_run_id
+from movie_director.storage import KEPT_NAME, RunLayout, new_run_id
 
 __all__ = [
     "RunSummary",
     "build_pipeline",
     "find_accepted_take",
+    "plan_script",
+    "rekey_scene",
     "run_script",
     "summarise_run",
 ]
@@ -71,6 +76,10 @@ def find_accepted_take(layout: RunLayout, shot_id: str) -> tuple[int, Path] | No
         clip = take_dir / "clip.mp4"
         if not verdict.is_file() or not clip.is_file():
             continue
+        # A take kept as the best of N failed its own verdict. Without this marker, resume
+        # re-rendered all seven such shots of the Three Deaths run.
+        if (take_dir / KEPT_NAME).is_file():
+            return int(take_dir.name), clip
         with contextlib.suppress(ValueError):
             if EvaluationReport.model_validate_json(verdict.read_text()).passed:
                 return int(take_dir.name), clip
@@ -90,7 +99,10 @@ def build_pipeline(
         client = owned
 
     stages = (
-        AssetManagerStage(AssetLibrary(settings.paths.asset_root)),
+        AssetManagerStage(
+            AssetLibrary(settings.paths.asset_root),
+            require_voice_clips=settings.pipeline.require_voice_clips,
+        ),
         GeneratorStage(
             SubprocessRenderer(settings.generator, layout),
             layout,
@@ -102,6 +114,7 @@ def build_pipeline(
             layout,
             threshold=settings.pipeline.evaluation_threshold,
             samples=settings.pipeline.evaluation_samples,
+            downscale=partial(downscale_image, ffmpeg=settings.paths.ffmpeg),
         ),
     )
     pipeline = Pipeline(
@@ -119,32 +132,50 @@ async def run_script(
     run_id: str | None = None,
     resume: bool = False,
     base_seed: int = 0,
+    plan: Scene | None = None,
     director_client: ChatClient | None = None,
     evaluator_client: ChatClient | None = None,
 ) -> RunSummary:
-    """Script text in, finished reel out."""
+    """Script text in, finished reel out.
+
+    `plan` is a breakdown already approved with `movie-director plan --json`: the Director is not
+    called, so the run films exactly the shots that were reviewed. Found on the first real script:
+    a 22-shot breakdown that had passed twice failed all three Director attempts overnight, and
+    the run died before rendering anything. A saved plan also keeps `--resume` honest, since
+    re-directing could hand the same shot ids to different shots.
+    """
     run_id = run_id or new_run_id()
     layout = RunLayout(output_root=settings.paths.output_root, run_id=run_id)
     created: list[VllmClient] = []
 
-    dclient: ChatClient | None = director_client
-    if dclient is None:
-        owned = VllmClient("director", settings.vllm.director)
-        created.append(owned)
-        dclient = owned
-
     try:
-        director = Director(
-            dclient,
-            target_duration_seconds=settings.pipeline.shot_duration_seconds,
-        )
-        scene = await director.direct(script_text, scene_id=run_id)
+        if plan is not None:
+            scene = rekey_scene(plan, run_id)
+        else:
+            dclient = director_client
+            if dclient is None:
+                owned = VllmClient("director", settings.vllm.director)
+                created.append(owned)
+                dclient = owned
+            director = Director(
+                dclient,
+                target_duration_seconds=settings.pipeline.shot_duration_seconds,
+            )
+            scene = await director.direct(script_text, scene_id=run_id)
 
         pipeline, more = build_pipeline(settings, layout, evaluator_client=evaluator_client)
         created.extend(more)
 
         clips, resumed, to_run = _partition(scene, layout, resume=resume)
-        report = await pipeline.run(to_run, base_seed=base_seed) if to_run else None
+        for shot in to_run:
+            _forget_kept(layout, shot.id)
+        report = (
+            await pipeline.run(
+                to_run, base_seed=base_seed, on_settled=partial(_mark_if_kept, layout)
+            )
+            if to_run
+            else None
+        )
 
         accepted: list[str] = []
         failed: list[str] = []
@@ -209,6 +240,37 @@ async def run_script(
             await client.aclose()
 
 
+def _mark_if_kept(layout: RunLayout, ctx: ShotContext) -> None:
+    """Mark a take kept as the best of N the moment it is chosen, so a crash later in the run
+    does not cost it on resume."""
+    last = ctx.history[-1] if ctx.history else None
+    if ctx.state is StageState.ACCEPTED and last and last.detail.startswith("accepted best of"):
+        kept = layout.kept_path(ctx.shot.id, ctx.seed)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(json.dumps({"detail": last.detail}, indent=2))
+
+
+def _forget_kept(layout: RunLayout, shot_id: str) -> None:
+    """Drop old best-of-N markers for a shot about to be rendered again. A rerun overwrites the
+    same seeds' clips and verdicts; a stale marker would make resume trust the new take."""
+    takes = layout.shot_dir(shot_id) / "takes"
+    if takes.is_dir():
+        for marker in takes.glob(f"*/{KEPT_NAME}"):
+            marker.unlink()
+
+
+def rekey_scene(scene: Scene, run_id: str) -> Scene:
+    """A saved plan, with its scene and shot ids renamed for this run.
+
+    `plan` names everything `plan-shot-NNN`; takes are filed by shot id, so the ids must carry the
+    run id exactly as a directed run's would.
+    """
+    shots = tuple(
+        shot.model_copy(update={"id": f"{run_id}-shot-{shot.index:03d}"}) for shot in scene.shots
+    )
+    return scene.model_copy(update={"id": run_id, "shots": shots})
+
+
 def _partition(
     scene: Scene, layout: RunLayout, *, resume: bool
 ) -> tuple[list[AcceptedClip], list[str], list[Shot]]:
@@ -269,3 +331,24 @@ def summarise_run(layout: RunLayout) -> Sequence[str]:
 
 def _scene_style(scene: Scene) -> str:
     return next((shot.style for shot in scene.shots if shot.style), "")
+
+
+async def plan_script(
+    settings: Settings,
+    script_text: str,
+    *,
+    scene_id: str = "plan",
+    director_client: ChatClient | None = None,
+) -> Scene:
+    """Run only the Director: see the shot breakdown before spending any GPU time on renders."""
+    client = director_client
+    owned: VllmClient | None = None
+    if client is None:
+        owned = VllmClient("director", settings.vllm.director)
+        client = owned
+    try:
+        director = Director(client, target_duration_seconds=settings.pipeline.shot_duration_seconds)
+        return await director.direct(script_text, scene_id=scene_id)
+    finally:
+        if owned is not None:
+            await owned.aclose()

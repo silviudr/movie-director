@@ -99,3 +99,42 @@ def test_empty_visual_prompt_is_rejected() -> None:
 def test_style_is_caption_checked() -> None:
     with pytest.raises(ValidationError, match="caption-safety invariant"):
         _shot(style="noir, with subtitles along the bottom")
+
+
+def test_intended_text_lets_a_shot_describe_its_title_card() -> None:
+    shot = _shot(
+        visual_prompt="A title card on black paper with silver letterpress lettering",
+        dialogue=(),
+        characters=(),
+        on_screen_text="THREE DEATHS, ONE JONATHAN, AND ONE PIE",
+    )
+    assert shot.on_screen_text.startswith("THREE DEATHS")
+
+
+def test_without_intended_text_a_title_card_is_still_rejected() -> None:
+    with pytest.raises(ValidationError, match="screen-text-directive"):
+        _shot(visual_prompt="A title card on black paper", dialogue=(), characters=())
+
+
+def test_intended_text_never_waives_the_dialogue_rules() -> None:
+    """Quoted speech stays forbidden even on a shot that legitimately shows text."""
+    with pytest.raises(ValidationError, match="quoted-speech"):
+        _shot(
+            visual_prompt='A title card; the narrator says "welcome back"',
+            dialogue=(),
+            characters=(),
+            on_screen_text="THE DISCOVERY",
+        )
+
+
+def test_voice_over_lines_still_cannot_leak_into_the_picture() -> None:
+    with pytest.raises(ValidationError, match="contains the dialogue spoken by"):
+        _shot(
+            visual_prompt="The office glows; not all stories resist containment, the papers drift",
+            dialogue=(
+                DialogueLine(
+                    character="Cael", text="Not all stories resist containment.", voice_over=True
+                ),
+            ),
+            characters=("Cael",),
+        )

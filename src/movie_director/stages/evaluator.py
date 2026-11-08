@@ -12,6 +12,7 @@ Rejection stays data: this stage attaches a failing report and stops. Phase 3's 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated, Self
 
@@ -111,12 +112,16 @@ class EvaluatorStage:
         threshold: float = 0.7,
         max_reask_attempts: int = 1,
         samples: int = 1,
+        downscale: Callable[[Path, Path], Awaitable[Path]] | None = None,
     ) -> None:
         if samples < 1:
             msg = f"samples must be >= 1, got {samples}"
             raise ValueError(msg)
         self.client = client
         self.samples = samples
+        self.downscale = downscale
+        """Shrinks each image before it is sent. Without it, large references can overflow the
+        vision model's context; the composition root wires an ffmpeg-based one."""
         self.extractor = extractor
         self.layout = layout
         self.threshold = threshold
@@ -138,12 +143,19 @@ class EvaluatorStage:
         )
         # Off the event loop: reference images can be several megabytes, and other shots are
         # meant to be progressing concurrently while this one waits on the vision model.
-        raw = await asyncio.gather(
-            *(asyncio.to_thread(path.read_bytes) for path in (*references, *keyframes))
-        )
+        sources = (*references, *keyframes)
+        if self.downscale is not None:
+            scaled_dir = self.layout.take_dir(ctx.shot.id, ctx.seed) / "evaluated"
+            sources = tuple(
+                [
+                    await self.downscale(path, scaled_dir / f"{index:02d}-{path.stem}.jpg")
+                    for index, path in enumerate(sources)
+                ]
+            )
+        raw = await asyncio.gather(*(asyncio.to_thread(path.read_bytes) for path in sources))
         images = tuple(
             image_from_bytes(data, _media_type(path))
-            for path, data in zip((*references, *keyframes), raw, strict=True)
+            for path, data in zip(sources, raw, strict=True)
         )
 
         messages = [
@@ -155,6 +167,8 @@ class EvaluatorStage:
                     reference_groups=_group_by_character(ctx),
                     keyframe_count=len(keyframes),
                     characters=ctx.shot.characters,
+                    on_screen_text=ctx.shot.on_screen_text,
+                    heard_only=_heard_only(ctx),
                 ),
                 images=images,
             ),
@@ -227,3 +241,15 @@ def _median_report(
         threshold=threshold,
         notes="\n".join(notes),
     )
+
+
+def _heard_only(ctx: ShotContext) -> tuple[str, ...]:
+    """Speakers whose every line is a voice-over and whose face was not sent: nobody should see
+    them. Someone shown silently while their inner monologue plays -- Jonathan in the elevator --
+    is still required on screen."""
+    speakers = {line.character for line in ctx.shot.dialogue}
+    on_screen = {line.character for line in ctx.shot.dialogue if not line.voice_over}
+    on_screen.update(
+        asset.character for asset in ctx.assets if asset.kind is AssetKind.REFERENCE_IMAGE
+    )
+    return tuple(sorted(speakers - on_screen))

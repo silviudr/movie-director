@@ -328,3 +328,17 @@ def test_a_silent_visible_narrator_is_still_required_on_screen() -> None:
     )
     ctx = ShotContext(shot=shot).with_artifacts(assets=(face,))
     assert _heard_only(ctx) == ("CAEL",)
+
+
+def test_the_judge_is_told_when_everyone_shown_only_listens() -> None:
+    from movie_director.stages.prompts import evaluator_user_prompt
+
+    text = evaluator_user_prompt(
+        "Close-up on Deea, listening",
+        reference_groups=[("DEEA", 1)],
+        keyframe_count=3,
+        characters=["DEEA", "CAEL"],
+        heard_only=["CAEL"],
+        only_voice_over=True,
+    )
+    assert "the people shown only listen" in text

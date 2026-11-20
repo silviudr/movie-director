@@ -57,6 +57,7 @@ __all__ = [
     "DraftShot",
     "DraftSoundCue",
     "split_overfull_shots",
+    "strip_eye_light",
 ]
 
 NonEmptyStr = Annotated[str, Field(min_length=1)]
@@ -173,6 +174,8 @@ class DraftShot(BaseModel):
                 }
             )
         cleaned = {**data, "characters": characters, "dialogue": repaired}
+        if isinstance(data.get("visual_prompt"), str):
+            cleaned["visual_prompt"] = strip_eye_light(data["visual_prompt"])
         if isinstance(data.get("on_screen_text"), str):
             cleaned["on_screen_text"] = strip_wrapping_quotes(data["on_screen_text"])
         return cleaned
@@ -381,6 +384,30 @@ def strip_parentheticals(text: str) -> str:
     text, which the video model would have spoken aloud.
     """
     return " ".join(_PARENTHETICAL.sub(" ", text).split())
+
+
+_SENTENCE = re.compile(r"[^.!?]+[.!?]*")
+_EYES = re.compile(r"\b(eyes?|pupils?|iris(es)?)\b", re.IGNORECASE)
+_LIT = re.compile(
+    r"\b(glow\w*|lights? up|lit up|reflect(s|ing|ed)?|amber|gleam\w*|shin\w*|highlight\w*"
+    r"|sparkl\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_eye_light(text: str) -> str:
+    """Drop sentences that put light in someone's eyes.
+
+    Found watching Episode 1: "the amber light reflects in her pupils" and "her eyes light up with
+    determination" are figures of speech to a reader and literal instructions to H3, which gave
+    Deea glowing eyes. Such a sentence adds nothing a viewer would miss, so it is removed, not
+    reworded. If every sentence would go, the text is left as it was.
+    """
+    sentences = _SENTENCE.findall(text)
+    kept = [x for x in sentences if not (_EYES.search(x) and _LIT.search(x))]
+    if not kept or len(kept) == len(sentences):
+        return text
+    return " ".join(x.strip() for x in kept)
 
 
 def strip_wrapping_quotes(text: str) -> str:

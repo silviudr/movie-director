@@ -143,6 +143,26 @@ def compose_h3_prompt(job: GeneratorJob, *, language: str = "English", shot_numb
             )
         else:
             description.append(f"{line.character}{voice} ({tag}) says: <d>[{language}] {text}</d>")
+    listeners = [name for name, labels in people.items() if labels]
+    if listeners and any(line.voice_over for line in job.dialogue):
+        # Found watching Episode 1: with Cael heard off-screen and only Deea in the frame, H3
+        # moved Deea's lips to his voice. "Spoken by no one in the frame" was not enough; saying
+        # what the visible people do instead is.
+        who = (
+            listeners[0]
+            if len(listeners) == 1
+            else ", ".join(listeners[:-1]) + (f" and {listeners[-1]}")
+        )
+        if all(line.voice_over for line in job.dialogue):
+            description.append(
+                f"{who} only listen{'s' if len(listeners) == 1 else ''} in silence, lips closed, "
+                "while the off-screen voice speaks."
+            )
+        else:
+            description.append(
+                f"While the off-screen voice speaks, {who} keep{'s' if len(listeners) == 1 else ''}"
+                " lips closed; on screen, each person speaks only their own lines."
+            )
     intended = job.on_screen_text.strip()
     if intended:
         # H3 renders text it finds written verbatim in the prompt; that is the intended use here.

@@ -204,3 +204,38 @@ def test_a_mirror_shot_does_not_forbid_the_reflection() -> None:
     )
     description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
     assert "each appearing once in person; reflections do not count" in description
+
+
+def test_the_people_shown_listen_in_silence_while_a_voice_over_speaks() -> None:
+    """Episode 1: Deea's lips moved to Cael's off-screen voice."""
+    job = _cast_job(
+        visual_prompt="Close-up on Deea, listening",
+        dialogue=(
+            JobDialogueLine(
+                character="CAEL", text="Dear friend, you're stalling.", voice_over=True
+            ),
+        ),
+        reference_images=(Path("deea.jpg"),),
+        reference_owners=("DEEA",),
+    )
+    description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
+    assert (
+        "DEEA only listens in silence, lips closed, while the off-screen voice speaks."
+        in description
+    )
+
+
+def test_a_shot_with_both_kinds_of_line_keeps_each_mouth_to_its_own_words() -> None:
+    job = _cast_job(
+        dialogue=(
+            JobDialogueLine(character="JONATHAN", text="Who are you?"),
+            JobDialogueLine(character="CAEL", text="A friend.", voice_over=True),
+        )
+    )
+    description = _sections(compose_h3_prompt(job))["integrated_multimodal_description"]
+    assert "While the off-screen voice speaks, JONATHAN and CLAUDE keep lips closed" in description
+
+
+def test_no_listening_sentence_without_a_voice_over() -> None:
+    description = _sections(compose_h3_prompt(_cast_job()))["integrated_multimodal_description"]
+    assert "lips closed" not in description

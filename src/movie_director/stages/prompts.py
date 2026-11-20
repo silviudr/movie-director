@@ -69,6 +69,10 @@ WHO IS IN THE PICTURE. Name every visible person in visual_prompt by name, never
 "he" or "a man": the name is how the picture is matched to that character's face. A two-shot or \
 over-the-shoulder shot shows two people, so it names both.
 
+EYES. Never describe light in, on or from anyone's eyes - no light reflecting in pupils, no eyes \
+lighting up or glowing. The video model takes it literally and renders glowing eyes. Convey the \
+emotion through expression and posture instead.
+
 Also:
 - List every character VISIBLE in a shot in `characters` - not only the ones who speak - and \
 also list voice-over speakers.
@@ -168,6 +172,7 @@ def evaluator_user_prompt(
     characters: Sequence[str],
     on_screen_text: str = "",
     heard_only: Sequence[str] = (),
+    only_voice_over: bool = False,
 ) -> str:
     """Say which image is which, and who the shot must show."""
     lines: list[str] = []
@@ -196,6 +201,13 @@ def evaluator_user_prompt(
         required += (
             f". Only heard, never seen (voice-over): {', '.join(heard_only)} -- their absence "
             f"from the frame is correct"
+        )
+    if only_voice_over and seen:
+        # Found watching Episode 1: Deea's lips moved to Cael's off-screen voice. Keyframes cannot
+        # carry sound, but an open, mid-word mouth while only a voice-over is heard can be seen.
+        required += (
+            ". Every line in this shot is an off-screen voice: the people shown only listen, so "
+            "someone visibly mid-speech is a character_consistency failure"
         )
     intended = (
         f'\nThis shot is MEANT to show this exact text: "{on_screen_text}". That text is intended; '

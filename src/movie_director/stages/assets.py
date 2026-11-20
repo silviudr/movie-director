@@ -195,7 +195,10 @@ class AssetManagerStage:
             found = self.library.resolve(
                 character,
                 require_voice=self.require_voice_clips and character in speakers,
-                require_image=not unseen,
+                # Never demanded of someone only heard, even when the description names them.
+                # Found in Episode 1: "Cael is not visible, but his presence is implied" named a
+                # voice-only character, and the shot failed for want of a face he does not have.
+                require_image=character not in heard_only,
             )
             # And gets none: a face sent to the video model is a face it puts in the frame. Found
             # in the Three Deaths run, where an insert shot of folders kept growing Jonathan.

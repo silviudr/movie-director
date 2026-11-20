@@ -280,3 +280,41 @@ def test_a_line_split_across_shots_is_not_out_of_order() -> None:
     ]
     spoken = ["I saw a bird nearby.", "Open the door.", "I saw a", "red green blue", "bird nearby."]
     assert out_of_order_dialogue(script, spoken) == []
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        (
+            "Close-up on Deea's face. The amber light reflects in her pupils.",
+            "Close-up on Deea's face.",
+        ),
+        (
+            "Medium shot. Deea's eyes light up with determination. She gestures emphatically.",
+            "Medium shot. She gestures emphatically.",
+        ),
+        (
+            "Close-up on Deea. Her eyes are wide, reflecting the screen. She looks disturbed.",
+            "Close-up on Deea. She looks disturbed.",
+        ),
+        ("Extreme close-up on the eyes of the reflection in the mirror.", None),
+        ("Deea rubs her eyes, sleepy.", None),
+    ],
+)
+def test_light_in_the_eyes_is_removed_from_the_description(
+    prompt: str, expected: str | None
+) -> None:
+    """Episode 1: figures of speech about light in Deea's eyes gave her glowing eyes."""
+    from movie_director.stages.director import strip_eye_light
+
+    assert strip_eye_light(prompt) == (expected if expected is not None else prompt)
+
+
+def test_the_director_repairs_eye_light_in_its_own_drafts() -> None:
+    draft = DraftShot.model_validate(
+        {
+            "visual_prompt": "Close-up on Deea. The amber light reflects in her pupils.",
+            "characters": ["Deea"],
+        }
+    )
+    assert draft.visual_prompt == "Close-up on Deea."

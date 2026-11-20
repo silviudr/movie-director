@@ -169,6 +169,8 @@ class EvaluatorStage:
                     characters=ctx.shot.characters,
                     on_screen_text=ctx.shot.on_screen_text,
                     heard_only=_heard_only(ctx),
+                    only_voice_over=bool(ctx.shot.dialogue)
+                    and all(line.voice_over for line in ctx.shot.dialogue),
                 ),
                 images=images,
             ),

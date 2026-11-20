@@ -190,3 +190,23 @@ async def test_an_off_screen_speaker_sends_a_voice_but_no_face(asset_tree: Path)
     )
     ctx = await _stage(asset_tree).run(ShotContext(shot=shot))
     assert {a.kind for a in ctx.assets if a.character == "Marlowe"} == {AssetKind.VOICE_CLIP}
+
+
+@pytest.mark.asyncio
+async def test_a_named_voice_only_character_never_blocks_the_shot(asset_tree: Path) -> None:
+    """Episode 1 part 6: "Cael is not visible, but his presence is implied" named Cael, and the
+    shot failed because a voice-only character has no face."""
+    shot = Shot(
+        id="s0",
+        index=0,
+        visual_prompt="Two-shot of Marlowe; Cael is not visible, but his presence is implied",
+        dialogue=(
+            DialogueLine(character="Marlowe", text="Is everything stable now?"),
+            DialogueLine(character="Cael", text="If you would only know.", voice_over=True),
+        ),
+        characters=("Marlowe", "Cael"),
+    )
+    ctx = await AssetManagerStage(AssetLibrary(asset_tree), require_voice_clips=False).run(
+        ShotContext(shot=shot)
+    )
+    assert [a for a in ctx.assets if a.character == "Cael"] == []

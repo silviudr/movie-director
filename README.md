@@ -160,13 +160,12 @@ services side by side, with the pipeline driving both over HTTP:
 ### Start the services
 
 ```bash
-nohup ~/movie-director/deploy/serve-vllm.sh > ~/vllm.log 2>&1 < /dev/null &
-cd ~/ComfyUI && setsid nohup ~/comfy-env/bin/python main.py --listen 127.0.0.1 --port 8188 \
-  > ~/comfyui.log 2>&1 < /dev/null &
-
-curl -s -o /dev/null -w "vllm %{http_code}\n"  http://127.0.0.1:8000/v1/models
-curl -s -o /dev/null -w "comfy %{http_code}\n" http://127.0.0.1:8188/system_stats
+~/movie-director/deploy/restart-services.sh    # stops both if running, starts both, waits for them
+~/movie-director/deploy/stop-services.sh       # frees the GPU, e.g. for upscaling
 ```
+
+`restart-services.sh` prints "both services up" once vLLM and ComfyUI answer, and puts their logs
+in `~/vllm.log` and `~/comfyui.log`.
 
 vLLM takes a few minutes to load and compile. It shells out to `ninja`, so the venv's `bin/` must
 be on `PATH`; `serve-vllm.sh` does that. Its context is 32,768 tokens, which is why the Evaluator
@@ -235,6 +234,23 @@ full steps gave clean, stable people and followed the shot description. Ten step
 because it is fine for smoke tests. Put the quality settings in the `model_id` label in your
 toml (e.g. `...-NVFP4-10step`), so `take.json` records what produced each take.
 
+### Scripts in `deploy/`
+
+Everything long runs detached with `setsid nohup ... < /dev/null &`, so it survives closing the
+terminal; each script logs with timestamps. Paths default to the layout above and can be changed
+through environment variables listed at the top of each script.
+
+| Script | What it does |
+|---|---|
+| `serve-vllm.sh` | Serves the language/vision model for all three roles |
+| `restart-services.sh` / `stop-services.sh` | Starts or stops vLLM and ComfyUI |
+| `plan-parts.sh <film-dir>` | Plans every part of a multi-part film, up to four tries each |
+| `film-parts.sh <film-dir> <name>` | Films every part in order from the reviewed plans, then joins them |
+| `render-jobs.sh <jobs-dir>` | Renders a folder of H3 job files, e.g. casting close-ups |
+| `casting-assets.sh face\|voice\|scene ...` | Turns a casting clip into a face, voice or location reference |
+| `archive-shots.sh <run-id> <shot>...` | Moves shots aside so `--resume` renders them again |
+| `upscale.sh <in> <out>` | Upscales a finished film to 1080p with SeedVR2, for release |
+
 ### Known limits
 
 - A take is at most 15 seconds, so very long speeches are cut short. Split them in the
@@ -242,7 +258,11 @@ toml (e.g. `...-NVFP4-10step`), so `take.json` records what produced each take.
 - The video model can misspell long on-screen text: "JONATHIAN", "Unfished". Short title cards
   are usually fine. For long epigraphs, consider adding the text in post with ffmpeg.
 - The first second of a take is sometimes dark or framed on the back of a head before it settles.
-- The Evaluator does not yet penalise extra, unscripted people in the frame.
+- The Evaluator sees still keyframes, never sound. It cannot tell who is speaking a line, so a
+  mouth moving to someone else's voice-over has to be caught by watching. The prompt tells H3 that
+  the people shown listen in silence during a voice-over, which fixed most of it in Episode 1.
+- A person shown "inside" a screen works only as a video call: Jonathan in colour on a laptop
+  rendered; Jonathan "in black and white on the screen" came out standing in the room.
 
 ### Traps
 
@@ -250,6 +270,105 @@ toml (e.g. `...-NVFP4-10step`), so `take.json` records what produced each take.
   `pgrep`/`kill` with a bracketed pattern such as `'[m]ain.py'`.
 - Shell variables like `$C` do not survive into a new ssh session. Set them again, or use full
   paths.
+
+## Filming a multi-part film
+
+A long script does not fit one Director answer: Episode 1 (146 shots, about 20 minutes) was filmed
+as eight parts. Split the script wherever the look changes, because a run has one look:
+
+```
+~/md-inputs/<film>/
+  part-1-<title>.txt ... part-8-<title>.txt    the screenplay, one file per part
+  parts.txt                                    "1 apartment", "2 noir", ... - part and look
+  movie-director-<look>.toml                   one config per look; each points at its own assets
+  assets/characters/<name>/                    faces and voices, shared by every look
+  assets-<look>/characters -> ../assets/characters
+  assets-<look>/scene/                         that look's location image (none for a look that
+                                               moves through many places)
+```
+
+**1. Cast.** If you have no reference images or voice recordings, H3 can make them: write one job
+file per character (a head-and-shoulders close-up, speaking a line in character, no reference
+images) and one per location (no people), render them, then cut the references:
+
+```bash
+setsid nohup deploy/render-jobs.sh ~/md-inputs/<film>/casting > cast.log 2>&1 < /dev/null &
+deploy/casting-assets.sh face  <clips>/deea.mp4 ~/md-inputs/<film>/assets/characters/deea
+deploy/casting-assets.sh voice <clips>/deea.mp4 ~/md-inputs/<film>/assets/characters/deea
+deploy/casting-assets.sh scene <clips>/apartment.mp4 ~/md-inputs/<film>/assets-apartment/scene
+```
+
+A character seen in an existing reference image can get a consistent voice the same way: one job
+with their face as reference, then `voice` only. Without a voice clip, H3 invents a new voice in
+every shot.
+
+**2. Plan and read the plans.**
+
+```bash
+setsid nohup deploy/plan-parts.sh ~/md-inputs/<film> > plan.log 2>&1 < /dev/null &
+```
+
+Read each `plan-part-N.txt` with the checklist under [Running it](#running-it). The Director picks a
+look per part; set the same `style` on every shot of a look in `plan-part-N.json` so parts that
+share a world also share a look.
+
+**3. Film.**
+
+```bash
+setsid nohup deploy/film-parts.sh ~/md-inputs/<film> <film> > film.log 2>&1 < /dev/null &
+```
+
+The result is `~/md-output/<film>.mp4`; each part is also in `~/md-output/runs/<film>-part-N/`.
+Episode 1 took about 21 hours.
+
+**4. Re-render what is not right.** Watch it, fix the plan of any shot that needs it, move those
+shots aside and film again with fresh seeds. Everything else is kept:
+
+```bash
+deploy/archive-shots.sh <film>-part-3 7 8 9 12
+SEED=1000 setsid nohup deploy/film-parts.sh ~/md-inputs/<film> <film> > film-v2.log 2>&1 < /dev/null &
+```
+
+## Upscaling for release
+
+H3 renders at 864x480. For YouTube, upload at least 1080p: YouTube gives 1080p uploads several
+times the bitrate of 480p ones, so the same picture looks noticeably cleaner, even from a plain
+upscale. Two ways:
+
+**Plain upscale - minutes, adds no detail.** On any machine with ffmpeg:
+
+```bash
+ffmpeg -i film.mp4 -vf "scale=1944:1080:flags=lanczos,crop=1920:1080,unsharp=5:5:0.4" \
+  -c:v libx264 -preset slow -crf 16 -profile:v high -pix_fmt yuv420p -r 24 \
+  -c:a aac -b:a 320k -ar 48000 -movflags +faststart film-1080p.mp4
+```
+
+**SeedVR2 - about 3.5 s per frame, adds real detail.** [SeedVR2](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler)
+is a video upscaler that works on whole clips, so it does not flicker. On the Episode 1 test it
+restored the wire rim of Claude's glasses, eyelashes, hair strands and skin texture that a plain
+upscale leaves as smudges, without changing who anyone is. Check on-screen text after upscaling:
+it is the one place where invented detail could misspell something.
+
+Install once, into ComfyUI's environment:
+
+```bash
+cd ~/ComfyUI/custom_nodes && git clone https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler
+~/.local/bin/uv pip install --python ~/comfy-env/bin/python -r ComfyUI-SeedVR2_VideoUpscaler/requirements.txt
+```
+
+Then free the GPU and start the upscale (the 7B model, about 15 GB, downloads on first use):
+
+```bash
+deploy/stop-services.sh
+setsid nohup deploy/upscale.sh ~/md-output/<film>.mp4 ~/upscale/<film>-1080p.mp4 \
+  > ~/upscale/<film>.log 2>&1 < /dev/null &
+```
+
+`upscale.sh` puts the sound back (SeedVR2 writes picture only), crops H3's slightly-wider frame to
+exactly 16:9 and encodes the way YouTube recommends. It queues itself behind any upscale already
+running, so several films can be scheduled at once. Expect about 5 hours for a 3.5-minute film
+and about 32 hours for a 20-minute one; vLLM and ComfyUI stay stopped meanwhile
+(`deploy/restart-services.sh` afterwards).
 
 ## How this project is built
 

@@ -250,6 +250,7 @@ through environment variables listed at the top of each script.
 | `casting-assets.sh face\|voice\|scene ...` | Turns a casting clip into a face, voice or location reference |
 | `archive-shots.sh <run-id> <shot>...` | Moves shots aside so `--resume` renders them again |
 | `upscale.sh <in> <out>` | Upscales a finished film to 1080p with SeedVR2, for release |
+| `add-credits.sh <film> <credits.txt> <out>` | Appends an end-credits card drawn by ffmpeg, without re-encoding the film |
 
 ### Known limits
 
@@ -366,7 +367,8 @@ setsid nohup deploy/upscale.sh ~/md-output/<film>.mp4 ~/upscale/<film>-1080p.mp4
 
 `upscale.sh` puts the sound back (SeedVR2 writes picture only), crops H3's slightly-wider frame to
 exactly 16:9 and encodes the way YouTube recommends. It queues itself behind any upscale already
-running, so several films can be scheduled at once. Expect about 5 hours for a 3.5-minute film
+running, so several films can be scheduled at once. Add end credits afterwards with `deploy/add-credits.sh`: the
+card is drawn by ffmpeg, so the names are spelled exactly, and the film is not re-encoded. Expect about 5 hours for a 3.5-minute film
 and about 32 hours for a 20-minute one; vLLM and ComfyUI stay stopped meanwhile
 (`deploy/restart-services.sh` afterwards).
 

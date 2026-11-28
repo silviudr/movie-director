@@ -7,11 +7,13 @@ The pipeline is the product. A Director model slices a script into fixed-length 
 Manager binds character references and voice clips to each one, a video model renders them, an
 Evaluator checks continuity and reseeds failures, and ffmpeg normalises and stitches the result.
 
-> **Status: Phase 11 of 12.** The pipeline runs end to end on real hardware — an NVIDIA GB10
-> serving an NVFP4 language/vision model through vLLM and MiniMax-H3 NVFP4 through ComfyUI —
-> producing a reel with synchronised speech from script text. It has filmed a real 22-shot
-> screenplay; what that taught us is in [Running on the GX10](#running-on-the-gx10). The reference
-> deployment is in `deploy/`.
+> **Status: all twelve phases done.** The pipeline runs end to end on one NVIDIA GB10 desktop: an
+> NVFP4 language/vision model on vLLM directs and judges, MiniMax-H3 NVFP4 through ComfyUI renders
+> video with synchronised speech, and ffmpeg assembles the reel. It has made a 3.5-minute intro and a
+> 20-minute, 146-shot episode; what that taught us is in [Running on the GX10](#running-on-the-gx10).
+
+**Films made with it:** *Three Deaths, One Jonathan, and One Pie* -
+[Intro](https://youtu.be/ZTi7wHcsAh8) and [Episode 1: The Discovery](https://youtu.be/jnjzEADkv-w).
 
 ## Requirements
 
@@ -372,6 +374,27 @@ card is drawn by ffmpeg, so the names are spelled exactly, and the film is not r
 and about 32 hours for a 20-minute one; vLLM and ComfyUI stay stopped meanwhile
 (`deploy/restart-services.sh` afterwards).
 
+## Models, licences and credits
+
+The code in this repository is MIT-licensed (see [`LICENSE`](LICENSE)). It contains **no model
+weights**: you download each model yourself, and each comes with its own licence, which you accept
+when you use it.
+
+- **MiniMax H3** renders the video and speech. It is licensed under the **MiniMax H3 Community
+  License Agreement**, which as of its August 2026 release does **not** cover the European Union,
+  the United Kingdom, the Republic of Korea or the United States - including displaying its outputs
+  there - and comes with an Acceptable Use Policy (for example: outputs published anywhere must be
+  clearly disclosed as machine-generated; no impersonating real people without consent). Using
+  this pipeline means using H3, so those terms apply to you directly: read the licence on the model
+  card before you run it, and contact MiniMax for a licence if you are in, or publish into, an
+  excluded territory. Powered by MiniMax H3.
+- **Qwen3.6** (served by vLLM) directs the shots and judges the takes.
+- **SeedVR2** (Apache-2.0, via [ComfyUI-SeedVR2_VideoUpscaler](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler))
+  upscales finished films; optional.
+- **ComfyUI**, **vLLM** and **ffmpeg** do the serving and the editing.
+
+Films made with it are AI-generated. Label them as such wherever you publish them.
+
 ## How this project is built
 
 Spec-driven. Read these before changing anything:
@@ -383,6 +406,8 @@ Spec-driven. Read these before changing anything:
 | [`specs/roadmap.md`](specs/roadmap.md) | The twelve phases, in order |
 | [`specs/<date>-phase-N-*/`](specs/) | Per-phase requirements, plan, and validation criteria |
 | [`backlog/`](backlog/) | Questions deliberately left open, each with a decision trigger |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to add a stage or swap an adapter, and the checks a change must pass |
+| [`examples/`](examples/) | A small example project: a screenplay, a config and the asset layout |
 
 ## Licence
 

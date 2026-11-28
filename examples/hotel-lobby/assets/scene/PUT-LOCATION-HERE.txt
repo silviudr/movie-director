@@ -1,0 +1,1 @@
+Optional: one image of the location (an empty hotel lobby at night), e.g. lobby.jpg.

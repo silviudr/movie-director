@@ -1,0 +1,2 @@
+Put a reference image of Marlowe here, e.g. marlowe-face.jpg (a tight crop of the face).
+Optionally a voice clip, e.g. marlowe-voice.wav.

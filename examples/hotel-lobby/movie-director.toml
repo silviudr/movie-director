@@ -1,0 +1,43 @@
+# Example configuration for a real run. Paths are relative to where you run movie-director from:
+# run it from this folder, e.g. `movie-director --config movie-director.toml plan --script screenplay.txt`.
+# Every model address and the generator script must match your own setup - see the README.
+
+[vllm.director]
+base_url = "http://127.0.0.1:8000/v1"
+model_id = "qwen3.6-35b-a3b-nvfp4"
+timeout_seconds = 600
+request_options = { chat_template_kwargs = { enable_thinking = false } }
+
+[vllm.asset_manager]
+base_url = "http://127.0.0.1:8000/v1"
+model_id = "qwen3.6-35b-a3b-nvfp4"
+request_options = { chat_template_kwargs = { enable_thinking = false } }
+
+[vllm.evaluator]
+base_url = "http://127.0.0.1:8000/v1"
+model_id = "qwen3.6-35b-a3b-nvfp4"
+timeout_seconds = 300
+request_options = { chat_template_kwargs = { enable_thinking = false } }
+
+[generator]
+# The H3 client that ships with the repo; point python_executable at the repo's virtualenv.
+script_path = "../../scripts/h3_comfyui.py"
+python_executable = "../../.venv/bin/python"
+model_id = "MiniMax-H3-ref2va-pruned-NVFP4-10step"
+timeout_seconds = 1800
+
+[paths]
+asset_root = "assets"
+output_root = "output"
+ffmpeg = "ffmpeg"
+ffprobe = "ffprobe"
+
+[pipeline]
+shot_duration_seconds = 8.0
+max_attempts = 3
+accept_best_floor = 0.35
+evaluation_threshold = 0.65
+evaluation_samples = 3
+max_concurrent_shots = 1
+# Marlowe has no voice recording in this example; H3 invents his voice.
+require_voice_clips = false

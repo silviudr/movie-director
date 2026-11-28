@@ -19,3 +19,9 @@ build/
 
 # NOTE: deliberately no entries for runs/, assets/, or any output directory.
 # That layout is an open question - see backlog/2026-09-20-asset-store-and-provenance.md
+
+# Private material kept beside the repo while working: source scripts, photos of real people,
+# rendered films. None of it is part of the project, and some of it is not ours to publish.
+original-script/
+faces/
+*.mp4

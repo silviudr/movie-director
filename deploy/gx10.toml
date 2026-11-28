@@ -1,4 +1,5 @@
-# Reference configuration for the GX10 (NVIDIA GB10, 121 GB unified memory). Phase 11.
+# Reference configuration for an NVIDIA GB10 box (121 GB unified memory), as used to film the
+# Three Deaths episodes. Replace YOUR_USER with your account; TOML does not expand ~ or $HOME.
 # One vLLM server serves all three roles; ComfyUI serves MiniMax-H3 NVFP4 for generation.
 
 [vllm.director]
@@ -19,16 +20,16 @@ timeout_seconds = 300
 request_options = { chat_template_kwargs = { enable_thinking = false } }
 
 [generator]
-script_path = "/home/silviu/movie-director/scripts/h3_comfyui.py"
-python_executable = "/home/silviu/movie-director/.venv/bin/python"
+script_path = "/home/YOUR_USER/movie-director/scripts/h3_comfyui.py"
+python_executable = "/home/YOUR_USER/movie-director/.venv/bin/python"
 # Quantisation is part of the identity: per the model card, the same seed and prompt land
 # somewhere else on a different quantisation (Principle 4).
-model_id = "MiniMax-H3-ref2va-pruned-NVFP4+turbo4"
+model_id = "MiniMax-H3-ref2va-pruned-NVFP4-10step"
 timeout_seconds = 1800
 
 [paths]
-asset_root = "/home/silviu/md-assets"
-output_root = "/home/silviu/md-output"
+asset_root = "/home/YOUR_USER/md-assets"
+output_root = "/home/YOUR_USER/md-output"
 ffmpeg = "ffmpeg"
 ffprobe = "ffprobe"
 

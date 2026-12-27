@@ -278,3 +278,37 @@ async def test_a_rerun_without_resume_forgets_old_best_of_n_markers(
     assert list(run_dir.glob("shots/*/takes/*/kept.json")), "best-of-N takes were marked"
     await run("eval_pass")
     assert not list(run_dir.glob("shots/*/takes/*/kept.json"))
+
+
+def test_a_plan_warns_about_characters_on_screen_without_a_face(asset_tree: Path) -> None:
+    from movie_director.composition import faceless_on_screen
+    from movie_director.schemas.scene import Scene
+    from movie_director.stages.assets import AssetLibrary
+
+    scene = Scene.model_validate(
+        {
+            "id": "p",
+            "title": "T",
+            "source_text": "",
+            "shots": [
+                {
+                    "id": "p-shot-000",
+                    "index": 0,
+                    "visual_prompt": "Marlowe and a stranger at the bar",
+                    "characters": ["Marlowe", "Stranger"],
+                },
+                {
+                    "id": "p-shot-001",
+                    "index": 1,
+                    "visual_prompt": "Rain on the window",
+                    "dialogue": [
+                        {"character": "Narrator", "text": "It rained.", "voice_over": True}
+                    ],
+                    "characters": ["Narrator"],
+                },
+            ],
+        }
+    )
+    assert faceless_on_screen(scene, AssetLibrary(asset_tree)) == [
+        "shot 00: Stranger is on screen but has no face"
+    ]

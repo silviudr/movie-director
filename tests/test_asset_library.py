@@ -113,3 +113,15 @@ def test_a_missing_voice_clip_is_fine_when_not_required(asset_tree: Path) -> Non
 def test_an_absent_asset_root_fails_clearly(tmp_path: Path) -> None:
     with pytest.raises(AssetResolutionError, match="no directory matched"):
         AssetLibrary(tmp_path / "nowhere").resolve("Marlowe", require_voice=False)
+
+
+def test_the_cast_is_everyone_with_a_face(asset_tree: Path) -> None:
+    """Voice-only characters are not in it: listed as visible, they would demand a face."""
+    voice_only = asset_tree / "characters" / "cael"
+    voice_only.mkdir()
+    (voice_only / "cael-voice.wav").write_bytes(b"RIFF cael")
+    library = AssetLibrary(asset_tree)
+    assert set(library.cast()) == {"Dr. Evelyn Watts", "marlowe"}
+    assert library.has_face("MARLOWE")
+    assert not library.has_face("Cael")
+    assert not library.has_face("nobody")

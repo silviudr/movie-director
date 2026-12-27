@@ -3,8 +3,11 @@
 Each case is taken from what Qwen3.6 actually returned for that script.
 """
 
+from typing import Any
+
 import pytest
 
+from movie_director.schemas.scene import Scene
 from movie_director.stages import DraftShot
 from movie_director.stages.director import (
     fit_duration,
@@ -318,3 +321,61 @@ def test_the_director_repairs_eye_light_in_its_own_drafts() -> None:
         }
     )
     assert draft.visual_prompt == "Close-up on Deea."
+
+
+def _assemble(
+    director_kwargs: dict[str, Any], shots: list[dict[str, object]], script: str = ""
+) -> Scene:
+    from movie_director.stages.director import Director, DirectorResponse
+
+    director = Director(object(), **director_kwargs)  # type: ignore[arg-type]
+    response = DirectorResponse.model_validate(
+        {"title": "T", "style": "the model's own look", "shots": shots}
+    )
+    return director._assemble(response, scene_id="p", source_text=script)
+
+
+def test_a_silent_character_with_a_face_is_listed_when_the_picture_names_them() -> None:
+    """Episode 2 part 7: Jonathan is in nearly every shot but only Cael speaks, so the Director
+    never knew him and his face was never sent."""
+    scene = _assemble(
+        {"cast": ("jonathan", "fiona")},
+        [
+            {
+                "visual_prompt": "Jonathan grips the elevator handrail.",
+                "dialogue": [
+                    {
+                        "character": "CAEL",
+                        "text": "This is not normal elevator behavior.",
+                        "voice_over": True,
+                    }
+                ],
+                "characters": ["CAEL"],
+            }
+        ],
+        script="CAEL (V.O.)\nThis is not normal elevator behavior.\n",
+    )
+    assert "jonathan" in scene.shots[0].characters
+    assert "fiona" not in scene.shots[0].characters
+
+
+def test_a_configured_style_replaces_whatever_the_model_proposed() -> None:
+    scene = _assemble(
+        {"style": "1940s film noir, black and white"},
+        [{"visual_prompt": "An empty street at night."}],
+    )
+    assert scene.shots[0].style == "1940s film noir, black and white"
+    plain = _assemble({}, [{"visual_prompt": "An empty street at night."}])
+    assert plain.shots[0].style == "the model's own look"
+
+
+def test_the_director_is_told_the_cast_and_the_fixed_look() -> None:
+    from movie_director.stages.prompts import director_user_prompt
+
+    text = director_user_prompt(
+        "INT. ROOM", target_duration_seconds=8.0, cast=["jonathan", "tom"], style="noir"
+    )
+    assert "jonathan, tom" in text
+    assert "even if they do not speak" in text
+    assert "use exactly this as `style`: noir" in text
+    assert "reference faces" not in director_user_prompt("INT. ROOM", target_duration_seconds=8.0)

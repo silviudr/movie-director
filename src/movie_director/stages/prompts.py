@@ -81,12 +81,31 @@ also list voice-over speakers.
 """
 
 
-def director_user_prompt(script_text: str, *, target_duration_seconds: float) -> str:
-    """The script, plus the shot length to aim for."""
+def director_user_prompt(
+    script_text: str,
+    *,
+    target_duration_seconds: float,
+    cast: Sequence[str] = (),
+    style: str = "",
+) -> str:
+    """The script, plus the shot length to aim for, the known cast and any fixed look."""
+    known = (
+        "These characters have reference faces: " + ", ".join(cast) + ". Whenever one of them is "
+        "visible in a shot, name them in visual_prompt and list them in `characters`, even if they "
+        "do not speak in this script.\n\n"
+        if cast
+        else ""
+    )
+    look = (
+        f"The visual style is fixed for this film; use exactly this as `style`: {style}\n\n"
+        if style
+        else ""
+    )
     return (
         f"Break the following script into shots of approximately "
         f"{target_duration_seconds:g} seconds each.\n\n"
         f"Give the scene a short title.\n\n"
+        f"{known}{look}"
         f"--- SCRIPT ---\n{script_text}\n--- END SCRIPT ---"
     )
 

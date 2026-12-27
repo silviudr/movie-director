@@ -36,6 +36,7 @@ from movie_director.storage import KEPT_NAME, RunLayout, new_run_id
 __all__ = [
     "RunSummary",
     "build_pipeline",
+    "faceless_on_screen",
     "find_accepted_take",
     "plan_script",
     "rekey_scene",
@@ -157,11 +158,7 @@ async def run_script(
                 owned = VllmClient("director", settings.vllm.director)
                 created.append(owned)
                 dclient = owned
-            director = Director(
-                dclient,
-                target_duration_seconds=settings.pipeline.shot_duration_seconds,
-            )
-            scene = await director.direct(script_text, scene_id=run_id)
+            scene = await _director(settings, dclient).direct(script_text, scene_id=run_id)
 
         pipeline, more = build_pipeline(settings, layout, evaluator_client=evaluator_client)
         created.extend(more)
@@ -259,6 +256,34 @@ def _forget_kept(layout: RunLayout, shot_id: str) -> None:
             marker.unlink()
 
 
+def _director(settings: Settings, client: ChatClient) -> Director:
+    """The Director, told who has a face and, if configured, the film's fixed look."""
+    return Director(
+        client,
+        target_duration_seconds=settings.pipeline.shot_duration_seconds,
+        cast=AssetLibrary(settings.paths.asset_root).cast(),
+        style=settings.pipeline.style,
+    )
+
+
+def faceless_on_screen(scene: Scene, library: AssetLibrary) -> list[str]:
+    """Characters a plan puts on screen who have no reference image.
+
+    Each would fail its shot at the asset stage, after the plan was approved. Found filming both
+    episodes, where this check was done by hand: a voice-only character planned "seen from the
+    back", and an analyst with no face yet.
+    """
+    problems = []
+    for shot in scene.shots:
+        heard_only = {d.character for d in shot.dialogue} - {
+            d.character for d in shot.dialogue if not d.voice_over
+        }
+        for name in shot.characters:
+            if name not in heard_only and not library.has_face(name):
+                problems.append(f"shot {shot.index:02d}: {name} is on screen but has no face")
+    return problems
+
+
 def rekey_scene(scene: Scene, run_id: str) -> Scene:
     """A saved plan, with its scene and shot ids renamed for this run.
 
@@ -347,8 +372,7 @@ async def plan_script(
         owned = VllmClient("director", settings.vllm.director)
         client = owned
     try:
-        director = Director(client, target_duration_seconds=settings.pipeline.shot_duration_seconds)
-        return await director.direct(script_text, scene_id=scene_id)
+        return await _director(settings, client).direct(script_text, scene_id=scene_id)
     finally:
         if owned is not None:
             await owned.aclose()

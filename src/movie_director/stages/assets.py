@@ -64,6 +64,27 @@ class AssetLibrary:
         # re-reading a reference image per mention is pure waste.
         self._digests: dict[tuple[Path, int, int], str] = {}
 
+    def has_face(self, character: str) -> bool:
+        """Whether `character` has at least one reference image."""
+        directory = self._index().get(slugify(character))
+        return directory is not None and bool(
+            self._collect(directory, character, AssetKind.REFERENCE_IMAGE)
+        )
+
+    def cast(self) -> tuple[str, ...]:
+        """Every character with a face, named after their directory ("tenant-one" -> "tenant one").
+
+        Given to the Director so that it knows characters who appear without speaking. Found in
+        Episode 2: the Director only knew a part's speakers, so Jonathan - silent in two parts but
+        in nearly every shot - was never bound and would have been rendered as a stranger.
+        Voice-only characters are left out: listed as visible, they would demand a face.
+        """
+        return tuple(
+            directory.name.replace("-", " ").replace("_", " ")
+            for directory in self._index().values()
+            if self.has_face(directory.name)
+        )
+
     def _index(self) -> dict[str, Path]:
         """Slugified directory name to directory, built once."""
         if self._dir_index is None:

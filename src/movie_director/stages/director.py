@@ -271,6 +271,8 @@ class Director:
         *,
         target_duration_seconds: float = DEFAULT_SHOT_DURATION_SECONDS,
         max_reask_attempts: int = 2,
+        cast: Sequence[str] = (),
+        style: str = "",
     ) -> None:
         if max_reask_attempts < 0:
             msg = f"max_reask_attempts must be >= 0, got {max_reask_attempts}"
@@ -278,6 +280,12 @@ class Director:
         self.client = client
         self.target_duration_seconds = target_duration_seconds
         self.max_reask_attempts = max_reask_attempts
+        self.cast = tuple(cast)
+        """Characters who exist beyond this script's speakers - those with reference faces."""
+        self.style = style.strip()
+        """A look fixed by configuration: every shot gets it, whatever the model proposes. Found
+        filming two episodes: the Director gave parts of one world different looks (and one
+        apartment part a black-and-white look), fixed by hand on every plan."""
 
     async def direct(self, script_text: str, *, scene_id: str) -> Scene:
         """Break `script_text` into shots.
@@ -291,7 +299,10 @@ class Director:
             Message(
                 role="user",
                 content=director_user_prompt(
-                    script_text, target_duration_seconds=self.target_duration_seconds
+                    script_text,
+                    target_duration_seconds=self.target_duration_seconds,
+                    cast=self.cast,
+                    style=self.style,
                 ),
             ),
         ]
@@ -339,12 +350,14 @@ class Director:
     def _assemble(self, response: DirectorResponse, *, scene_id: str, source_text: str) -> Scene:
         """Attach the identity the model was deliberately not asked to invent."""
         cast = list(dict.fromkeys(speaker for speaker, _ in extract_dialogue(source_text)))
+        known = {name.casefold() for name in cast}
+        cast += [name for name in self.cast if name.casefold() not in known]
         shots = tuple(
             draft.to_shot(
                 shot_id=f"{scene_id}-shot-{index:03d}",
                 index=index,
                 default_duration=self.target_duration_seconds,
-                style=response.style,
+                style=self.style or response.style,
                 cast=cast,
             )
             for index, draft in enumerate(response.shots)

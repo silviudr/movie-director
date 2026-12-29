@@ -260,6 +260,7 @@ through environment variables listed at the top of each script.
 | `casting-assets.sh face\|voice\|scene ...` | Turns a casting clip into a face, voice or location reference |
 | `archive-shots.sh <run-id> <shot>...` | Moves shots aside so `--resume` renders them again |
 | `upscale.sh <in> <out>` | Upscales a finished film to 1080p with SeedVR2, for release |
+| `patch-missing.sh <film-dir> <name> <film-1080p> <out> [credits]` | Re-renders a finished film's missing shots and splices them into the 1080p version, without re-upscaling it all |
 | `add-credits.sh <film> <credits.txt> <out>` | Appends an end-credits card drawn by ffmpeg, without re-encoding the film |
 
 ### Known limits

@@ -321,7 +321,9 @@ def test_a_plan_warns_about_voices_laid_over_another_face_and_garbled_speech(
     from movie_director.schemas.scene import Scene
     from movie_director.stages.assets import AssetLibrary
 
-    def shot(index: int, prompt: str, dialogue: list[dict[str, object]], chars: list[str]) -> dict:
+    def shot(
+        index: int, prompt: str, dialogue: list[dict[str, object]], chars: list[str]
+    ) -> dict[str, object]:
         return {
             "id": f"p-shot-{index:03d}",
             "index": index,

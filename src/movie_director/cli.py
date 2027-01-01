@@ -16,12 +16,18 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from movie_director import __version__
-from movie_director.composition import plan_script, run_script, summarise_run
+from movie_director.composition import (
+    plan_script,
+    plan_warnings,
+    run_script,
+    summarise_run,
+)
 from movie_director.config.errors import ConfigurationError
 from movie_director.config.preflight import assert_ready, preflight
 from movie_director.config.settings import Settings, load_settings
 from movie_director.pipeline.errors import PipelineError
 from movie_director.schemas.scene import Scene
+from movie_director.stages.assets import AssetLibrary
 from movie_director.storage import RunLayout
 
 __all__ = ["build_parser", "main"]
@@ -154,6 +160,11 @@ def _cmd_plan(args: argparse.Namespace) -> int:
         for line in shot.dialogue:
             vo = " (V.O.)" if line.voice_over else ""
             print(f"     {line.character}{vo}: {line.text}")
+    problems = plan_warnings(scene, AssetLibrary(settings.paths.asset_root))
+    if problems:
+        print("\nwarnings - fix these before filming:")
+        for problem in problems:
+            print(f"  {problem}")
     if args.json is not None:
         args.json.write_text(scene.model_dump_json(indent=2))
         print(f"\nsaved {args.json}")

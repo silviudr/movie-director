@@ -41,3 +41,5 @@ evaluation_samples = 3
 max_concurrent_shots = 1
 # Marlowe has no voice recording in this example; H3 invents his voice.
 require_voice_clips = false
+# Optional: fix the look of every shot instead of letting the Director choose.
+# style = "1940s film noir, high-contrast black and white, hard shadows, rain on glass"

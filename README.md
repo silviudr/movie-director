@@ -64,7 +64,9 @@ minute or two and touches no GPU time, so if it fails, just run it again.
 **What to check in the plan.** `plan` prints the shot list and saves it as JSON:
 
 - the shot count and total length are sensible;
-- the `style` line is a look you want (avoid "letterboxed": the video model paints the bars in);
+- the `style` line is a look you want (avoid "letterboxed": the video model paints the bars in).
+  To fix the look instead of leaving it to the Director, set `style` under `[pipeline]` in the
+  config: every shot then gets exactly that;
 - each shot lists the characters actually *visible* in it, and its description names every one
   of them ("a two-shot of Jonathan and Claude", never just "a two-shot"). The video model is told
   which reference picture is which name and how many people the frame holds, so an unnamed
@@ -72,7 +74,15 @@ minute or two and touches no GPU time, so if it fails, just run it again.
 - a line spoken by someone the camera is not on — an insert of an object, a close-up of the
   listener — is marked `(V.O.)`. It is heard off-screen and sends no face to the video model;
 - every line of dialogue is there, in script order, with the right speaker;
-- title cards carry their words in `TEXT:`, which is the only text allowed in the frame.
+- title cards carry their words in `TEXT:`, which is the only text allowed in the frame;
+- no **warnings** at the end. `plan` flags any character on screen who has no reference image
+  (the shot would fail); an off-screen line by a character who has a face, laid over someone else
+  (the video model tends to give that person the voice, so show the speaker instead); and glitch
+  or distortion words in a shot with spoken lines (they garble the speech).
+
+The Director is told every character who has a face in the asset library, not only the ones who
+speak in this script, so a character who appears silently is still recognised and sent to the video
+model - as long as the description names them.
 
 If you don't like it, run `plan` again for a fresh breakdown, or edit `plan.json` by hand. `run`
 validates the file and refuses one it cannot read.
@@ -252,6 +262,7 @@ through environment variables listed at the top of each script.
 | `casting-assets.sh face\|voice\|scene ...` | Turns a casting clip into a face, voice or location reference |
 | `archive-shots.sh <run-id> <shot>...` | Moves shots aside so `--resume` renders them again |
 | `upscale.sh <in> <out>` | Upscales a finished film to 1080p with SeedVR2, for release |
+| `patch-missing.sh <film-dir> <name> <film-1080p> <out> [credits]` | Re-renders a finished film's missing shots - and, with `RESHOOT="3:7 9:3"`, reshoots accepted shots you found wrong when watching - and splices them into the 1080p version, without re-upscaling it all |
 | `add-credits.sh <film> <credits.txt> <out>` | Appends an end-credits card drawn by ffmpeg, without re-encoding the film |
 
 ### Known limits
@@ -311,18 +322,19 @@ every shot.
 setsid nohup deploy/plan-parts.sh ~/md-inputs/<film> > plan.log 2>&1 < /dev/null &
 ```
 
-Read each `plan-part-N.txt` with the checklist under [Running it](#running-it). The Director picks a
-look per part; set the same `style` on every shot of a look in `plan-part-N.json` so parts that
-share a world also share a look.
+Read each `plan-part-N.txt` with the checklist under [Running it](#running-it). Give each look's
+config its own `style` under `[pipeline]` (e.g. `style = "1940s film noir, high-contrast black and
+white, hard shadows"`), so that parts sharing a world also share a look.
 
 **3. Film.**
 
 ```bash
-setsid nohup deploy/film-parts.sh ~/md-inputs/<film> <film> > film.log 2>&1 < /dev/null &
+RETRY_SEED=5000 setsid nohup deploy/film-parts.sh ~/md-inputs/<film> <film> > film.log 2>&1 < /dev/null &
 ```
 
 The result is `~/md-output/<film>.mp4`; each part is also in `~/md-output/runs/<film>-part-N/`.
-Episode 1 took about 21 hours.
+Episode 1 took about 21 hours. `RETRY_SEED` gives every part that still has failed shots one more
+pass with fresh seeds before the parts are joined; on both episodes so far it rescued most of them.
 
 **4. Re-render what is not right.** Watch it, fix the plan of any shot that needs it, move those
 shots aside and film again with fresh seeds. Everything else is kept:

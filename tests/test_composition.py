@@ -312,3 +312,58 @@ def test_a_plan_warns_about_characters_on_screen_without_a_face(asset_tree: Path
     assert faceless_on_screen(scene, AssetLibrary(asset_tree)) == [
         "shot 00: Stranger is on screen but has no face"
     ]
+
+
+def test_a_plan_warns_about_voices_laid_over_another_face_and_garbled_speech(
+    asset_tree: Path,
+) -> None:
+    from movie_director.composition import plan_warnings
+    from movie_director.schemas.scene import Scene
+    from movie_director.stages.assets import AssetLibrary
+
+    def shot(index: int, prompt: str, dialogue: list[dict[str, object]], chars: list[str]) -> dict:
+        return {
+            "id": f"p-shot-{index:03d}",
+            "index": index,
+            "visual_prompt": prompt,
+            "dialogue": dialogue,
+            "characters": chars,
+        }
+
+    scene = Scene.model_validate(
+        {
+            "id": "p",
+            "title": "T",
+            "source_text": "",
+            "shots": [
+                # Marlowe has a face: his phone line over Evelyn should show him instead.
+                shot(
+                    0,
+                    "Dr. Evelyn Watts holds the phone",
+                    [{"character": "Marlowe", "text": "Come now.", "voice_over": True}],
+                    ["Marlowe", "Dr. Evelyn Watts"],
+                ),
+                # The narrator has no face: nothing better to do, no warning.
+                shot(
+                    1,
+                    "Marlowe at the window",
+                    [{"character": "Narrator", "text": "It rained.", "voice_over": True}],
+                    ["Narrator", "Marlowe"],
+                ),
+                shot(
+                    2,
+                    "Marlowe's face glitches as if the feed is corrupting",
+                    [{"character": "Marlowe", "text": "Still warm."}],
+                    ["Marlowe"],
+                ),
+                # Glitching in a silent shot is fine.
+                shot(3, "The book glitches out of existence", [], []),
+            ],
+        }
+    )
+    assert plan_warnings(scene, AssetLibrary(asset_tree)) == [
+        "shot 00: Marlowe speaks off-screen over Dr. Evelyn Watts, who may get the voice - "
+        "show Marlowe speaking instead",
+        'shot 02: "corrupting, glitches" in a shot with spoken lines may garble the speech - '
+        "keep the effect out of the spoken shot",
+    ]

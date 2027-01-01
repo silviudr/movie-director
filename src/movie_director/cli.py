@@ -17,8 +17,8 @@ from pydantic import ValidationError
 
 from movie_director import __version__
 from movie_director.composition import (
-    faceless_on_screen,
     plan_script,
+    plan_warnings,
     run_script,
     summarise_run,
 )
@@ -160,9 +160,9 @@ def _cmd_plan(args: argparse.Namespace) -> int:
         for line in shot.dialogue:
             vo = " (V.O.)" if line.voice_over else ""
             print(f"     {line.character}{vo}: {line.text}")
-    problems = faceless_on_screen(scene, AssetLibrary(settings.paths.asset_root))
+    problems = plan_warnings(scene, AssetLibrary(settings.paths.asset_root))
     if problems:
-        print("\nwarnings - fix these before filming, or the shots will fail:")
+        print("\nwarnings - fix these before filming:")
         for problem in problems:
             print(f"  {problem}")
     if args.json is not None:

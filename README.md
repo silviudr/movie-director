@@ -75,8 +75,10 @@ minute or two and touches no GPU time, so if it fails, just run it again.
   listener — is marked `(V.O.)`. It is heard off-screen and sends no face to the video model;
 - every line of dialogue is there, in script order, with the right speaker;
 - title cards carry their words in `TEXT:`, which is the only text allowed in the frame;
-- no **warnings** at the end: `plan` lists any character it puts on screen who has no reference
-  image, and each of those shots would fail.
+- no **warnings** at the end. `plan` flags any character on screen who has no reference image
+  (the shot would fail); an off-screen line by a character who has a face, laid over someone else
+  (the video model tends to give that person the voice, so show the speaker instead); and glitch
+  or distortion words in a shot with spoken lines (they garble the speech).
 
 The Director is told every character who has a face in the asset library, not only the ones who
 speak in this script, so a character who appears silently is still recognised and sent to the video
@@ -260,7 +262,7 @@ through environment variables listed at the top of each script.
 | `casting-assets.sh face\|voice\|scene ...` | Turns a casting clip into a face, voice or location reference |
 | `archive-shots.sh <run-id> <shot>...` | Moves shots aside so `--resume` renders them again |
 | `upscale.sh <in> <out>` | Upscales a finished film to 1080p with SeedVR2, for release |
-| `patch-missing.sh <film-dir> <name> <film-1080p> <out> [credits]` | Re-renders a finished film's missing shots and splices them into the 1080p version, without re-upscaling it all |
+| `patch-missing.sh <film-dir> <name> <film-1080p> <out> [credits]` | Re-renders a finished film's missing shots - and, with `RESHOOT="3:7 9:3"`, reshoots accepted shots you found wrong when watching - and splices them into the 1080p version, without re-upscaling it all |
 | `add-credits.sh <film> <credits.txt> <out>` | Appends an end-credits card drawn by ffmpeg, without re-encoding the film |
 
 ### Known limits

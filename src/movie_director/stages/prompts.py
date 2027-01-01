@@ -69,6 +69,21 @@ WHO IS IN THE PICTURE. Name every visible person in visual_prompt by name, never
 "he" or "a man": the name is how the picture is matched to that character's face. A two-shot or \
 over-the-shoulder shot shows two people, so it names both.
 
+SHOW WHO SPEAKS. The video model gives a line to whoever is on screen: a voice-over laid over \
+someone else's face comes out of that person's mouth, in their voice. So when a character who \
+has a reference face speaks from elsewhere - the other end of a phone call, an intercom, another \
+room - cut to THEM speaking, in their own place, with `voice_over` false. Keep `voice_over` true \
+only for narration and for speakers who have no face to show.
+
+CLEAN SPEECH. Never describe a speaking face or voice glitching, distorting, stuttering, \
+corrupting or shimmering while a line is spoken: the video model garbles the words. Put the \
+strangeness in the surroundings, or in a silent shot before or after the line.
+
+STAGING. When two people share a shot, say where each one is and which way they face. In an \
+over-the-shoulder shot the speaker faces the camera: write "over Jonathan's shoulder, Fiona \
+faces him", never a vague "Jonathan partially visible in the foreground", which can put his \
+face - not his back - towards the camera and turn him away from the person talking to him.
+
 EYES. Never describe light in, on or from anyone's eyes - no light reflecting in pupils, no eyes \
 lighting up or glowing. The video model takes it literally and renders glowing eyes. Convey the \
 emotion through expression and posture instead.

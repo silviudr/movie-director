@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
@@ -39,6 +40,7 @@ __all__ = [
     "faceless_on_screen",
     "find_accepted_take",
     "plan_script",
+    "plan_warnings",
     "rekey_scene",
     "run_script",
     "summarise_run",
@@ -282,6 +284,47 @@ def faceless_on_screen(scene: Scene, library: AssetLibrary) -> list[str]:
             if name not in heard_only and not library.has_face(name):
                 problems.append(f"shot {shot.index:02d}: {name} is on screen but has no face")
     return problems
+
+
+# Words that make the video model garble a line spoken in the same shot. Found in Episode 2: a shot
+# of Fiona "glitching, as if the video feed is corrupting" came out as babble instead of her line.
+_SPEECH_GARBLERS = re.compile(
+    r"\b(glitch\w*|distort\w*|corrupt\w*|stutter\w*|garbl\w*|warbl\w*)\b",
+    re.IGNORECASE,
+)
+
+
+def plan_warnings(scene: Scene, library: AssetLibrary) -> list[str]:
+    """Everything in a plan likely to spoil a shot, to be fixed before filming.
+
+    Adds two checks, both found watching Episode 2, to `faceless_on_screen`:
+
+    - an off-screen line by a character who HAS a face, over someone else on screen. The video
+      model puts the line in the visible person's mouth - Tom's phone call came out in Jonathan's
+      voice - so the speaker should be shown instead. (A speaker with no face has no alternative.)
+    - a spoken shot described with glitch or distortion words, which garble the speech.
+    """
+    problems = faceless_on_screen(scene, library)
+    for shot in scene.shots:
+        heard_only = {d.character for d in shot.dialogue} - {
+            d.character for d in shot.dialogue if not d.voice_over
+        }
+        seen = [name for name in shot.characters if name not in heard_only]
+        for name in sorted(heard_only):
+            if seen and library.has_face(name):
+                problems.append(
+                    f"shot {shot.index:02d}: {name} speaks off-screen over {', '.join(seen)}, who "
+                    f"may get the voice - show {name} speaking instead"
+                )
+        if shot.dialogue:
+            text = " ".join([shot.visual_prompt, *(s.description for s in shot.sound)])
+            found = sorted({m.group(0).lower() for m in _SPEECH_GARBLERS.finditer(text)})
+            if found:
+                problems.append(
+                    f'shot {shot.index:02d}: "{", ".join(found)}" in a shot with spoken lines '
+                    f"may garble the speech - keep the effect out of the spoken shot"
+                )
+    return sorted(problems, key=lambda p: p.split(":")[0])
 
 
 def rekey_scene(scene: Scene, run_id: str) -> Scene:

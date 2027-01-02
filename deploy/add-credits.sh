@@ -57,7 +57,12 @@ while IFS= read -r line || [ -n "$line" ]; do
     *) size=$normal; words="$line" ;;
   esac
   n=$(( n + 1 ))
-  printf '%s' "${words# }" > "$work/line$n.txt"
+  words="${words# }"
+  # ffmpeg 6.1's drawtext drops one character from the end of a line for every multi-byte
+  # character in it ("© 2026" came out as "© 202" in Episode 2's credits). Pad with one space per
+  # UTF-8 continuation byte, so the spaces are what it drops.
+  pad=$(printf '%s' "$words" | LC_ALL=C tr -cd '\200-\277' | wc -c)
+  printf '%s%*s' "$words" "$pad" '' > "$work/line$n.txt"
   filters="$filters,drawtext=fontfile='$FONT':textfile='$work/line$n.txt':fontsize=$size:fontcolor=white:x=(w-text_w)/2:y=$y"
   y=$(( y + size * 15 / 10 ))
 done < "$TEXT"
